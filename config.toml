@@ -1,0 +1,24 @@
+[server]
+bind = "127.0.0.1:2000"
+admin_bind = "127.0.0.1:2001"
+max_body_bytes = 65536
+
+[pool]
+max_concurrent = 6
+queue_capacity = 32
+acquire_timeout_ms = 15000
+
+[runtime]
+engine = "podman"
+oci_runtime = "/usr/bin/runsc"
+runtime_flags = ["ignore-cgroups"]
+languages_dir = "languages"
+scratch_tmpfs_mib = 64
+
+[limits]
+default_compile_timeout_ms = 6000
+default_run_timeout_ms = 3000
+max_output_bytes = 262144
+memory_mib = 512
+cpus = "4.0"
+pids_limit = 64

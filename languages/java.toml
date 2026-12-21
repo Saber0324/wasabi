@@ -1,0 +1,10 @@
+name = "java"
+version = "27.0.1.1"
+aliases = ["jdk", "openjdk"]
+image = "docker.io/library/eclipse-temurin:27-jdk"
+filename = "Main.java"
+compile = ["javac", "-d", "/tmp/classes", "/work/Main.java"]
+run = ["java", "-cp", "/tmp/classes", "Main"]
+memory_mib = 1024
+compile_timeout_ms = 15000
+cpus = "3.0"

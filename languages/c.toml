@@ -1,0 +1,8 @@
+name = "c"
+version = "16"
+aliases = ["gcc"]
+image = "docker.io/library/gcc:16"
+filename = "main.c"
+compile = ["gcc", "--std=c23", "-O2", "/work/main.c", "-o", "/work/app"]
+run = ["/work/app"]
+compile_timeout_ms = 10000

@@ -1,0 +1,21 @@
+name = "zig"
+version = "0.17.1"
+aliases = []
+image = "localhost/zig:edge"
+filename = "main.zig"
+compile = [
+  "zig",
+  "build-exe",
+  "/work/main.zig",
+  "-O",
+  "Debug",
+  "-femit-bin=/tmp/app",
+  "--cache-dir",
+  "/work/.zig-cache",
+  "--global-cache-dir",
+  "/work/.zig-global",
+]
+run = ["/tmp/app"]
+memory_mib = 1024
+compile_timeout_ms = 30000
+cpus = "3.0"

@@ -1,0 +1,8 @@
+name = "rust"
+version = "1.100.1"
+aliases = ["rs"]
+image = "docker.io/library/rust:1.100.1-alpine"
+filename = "main.rs"
+compile = ["rustc", "--edition=2024", "/work/main.rs", "-o", "/work/app"]
+run = ["/work/app"]
+compile_timeout_ms = 10000

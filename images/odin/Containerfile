@@ -1,0 +1,3 @@
+FROM docker.io/library/alpine:edge
+RUN apk add --no-cache -X https://dl-cdn.alpinelinux.org/alpine/edge/testing odin \
+ && apk add --no-cache clang musl-dev binutils lld gcc

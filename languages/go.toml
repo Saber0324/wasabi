@@ -1,0 +1,18 @@
+name = "go"
+version = "1.27.5"
+aliases = ["golang"]
+image = "docker.io/library/golang:alpine"
+filename = "main.go"
+compile = [
+  "env",
+  "GOCACHE=/work/.cache",
+  "go",
+  "build",
+  "-o",
+  "/tmp/app",
+  "/work/main.go",
+]
+run = ["/tmp/app"]
+memory_mib = 1024
+compile_timeout_ms = 10000
+cpus = "3.0"

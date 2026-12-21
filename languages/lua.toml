@@ -1,0 +1,5 @@
+name = "lua"
+version = "5.4"
+image = "localhost/wasabi-lua:5.4"
+filename = "main.lua"
+run = ["lua5.4", "/work/main.lua"]
