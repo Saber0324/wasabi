@@ -1,18 +1,12 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
-/// Code runner that sandboxes requests with gVisor.
+/// Piston-compatible code runner that sandboxes every request with gVisor.
 #[derive(Parser)]
 #[command(version, about)]
 pub struct Cli {
     /// Config file used by serve, doctor and setup (add, reload and list use /etc/wasabi).
-    #[arg(
-        short,
-        long,
-        global = true,
-        env = "WASABI_CONFIG",
-        default_value = "config.toml"
-    )]
+    #[arg(short, long, global = true, env = "WASABI_CONFIG", default_value = "config.toml")]
     pub config: PathBuf,
     #[command(subcommand)]
     pub command: Command,
@@ -40,7 +34,11 @@ pub enum Command {
     /// Show the installed languages and whether their images exist.
     List,
     /// Show how much disk and memory wasabi is using, and any leftovers.
-    Report,
+    Report {
+        /// What to show; with none given, everything.
+        #[arg(value_enum)]
+        sections: Vec<Section>,
+    },
     /// Delete every unused image and stopped container.
     Prune {
         /// Skip the confirmation prompt.
@@ -50,6 +48,26 @@ pub enum Command {
     /// Prints the languages as the service user sees them; used by list and add.
     #[command(hide = true)]
     Inventory,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Section {
+    /// Everything (the default).
+    All,
+    /// Storage summary, images by size and folder sizes.
+    Disk,
+    /// Podman's storage summary (images, containers, reclaimable space).
+    Storage,
+    /// Every image with its size, smallest first.
+    Images,
+    /// Containers left behind (should be none when idle).
+    Containers,
+    /// Size of wasabi's folders and free space on the disk.
+    Folders,
+    /// Memory used by the service and the number of running sandboxes.
+    Memory,
+    /// Installed languages and whether their images exist.
+    Languages,
 }
 
 #[derive(Args)]

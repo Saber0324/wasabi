@@ -21,11 +21,7 @@ async fn serve(path: &str) -> Result<(), Box<dyn Error>> {
     // SIGHUP re-reads the manifests; `wasabi reload` sends it.
     let mut hangup = signal(SignalKind::hangup())?;
     let reloader = app.clone();
-    tokio::spawn(async move {
-        while hangup.recv().await.is_some() {
-            reloader.reload().await;
-        }
-    });
+    tokio::spawn(async move { while hangup.recv().await.is_some() { reloader.reload().await; } });
     tracing::info!("listening");
     axum::serve(listener, api::public(app)).await?;
     Ok(())
@@ -38,9 +34,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     match cli.command {
         Command::Serve => serve(&path).await,
         Command::Doctor => {
-            if !doctor::run(&path).await {
-                std::process::exit(1);
-            }
+            if !doctor::run(&path).await { std::process::exit(1); }
             Ok(())
         }
         Command::Setup(steps) => setup::run(&path, steps.into()),
@@ -48,7 +42,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Command::Add { manifests } => admin::add(&manifests),
         Command::Reload => admin::reload(),
         Command::List => admin::list(),
-        Command::Report => admin::report(),
+        Command::Report { sections } => admin::report(&sections),
         Command::Prune { yes } => admin::prune(yes),
         Command::Inventory => admin::inventory(&path).await,
     }
