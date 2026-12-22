@@ -1,0 +1,6 @@
+name = "bash"
+version = "5.3.20"
+aliases = ["sh"]
+image = "docker.io/library/bash:5.3.20"
+filename = "main.sh"
+run = ["bash", "/work/main.sh"]
