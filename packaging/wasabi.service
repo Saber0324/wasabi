@@ -1,0 +1,9 @@
+[Unit]
+Description=Wasabi code runner
+
+[Service]
+ExecStart=/usr/bin/wasabi serve --config /etc/wasabi/config.toml
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+# On upgrade, restart the service so it runs the new binary.
+if id wasabi >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl --user --machine=wasabi@.host daemon-reload || true
+    systemctl --user --machine=wasabi@.host try-restart wasabi.service || true
+fi
+if [ "$1" = configure ] && [ -z "$2" ]; then
+    echo "wasabi installed. Next: run 'wasabi setup', then 'wasabi add /usr/share/wasabi/languages/*.toml'."
+fi
+exit 0
