@@ -16,6 +16,7 @@ case $cmd in
     name=""
     for a in "$@"; do [[ $a == --name=* ]] && name=${a#--name=}; done
     image=${@: -2:1}   # the last argument is the sleep lifetime
+    [[ $image == *slowstart* ]] && sleep 3
     if [[ $image == *brokenstart* ]]; then echo "Error: fake start failure" >&2; exit 125; fi
     mkdir -p "$state/c/$name/work" "$state/c/$name/tmp"
     echo "start $name" >> "$state/log"

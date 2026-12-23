@@ -22,3 +22,7 @@ max_output_bytes = 262144
 memory_mib = 512
 cpus = "4.0"
 pids_limit = 64
+
+[logging]
+level = "info"
+format = "json"

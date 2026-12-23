@@ -60,6 +60,7 @@ These start the real `wasabi serve` binary and talk HTTP to it, but replace Podm
 | `tests/execute.rs` | Results, stdin/args, unicode, versions and aliases, compile and run stages, every kind of bad request, error shape and request ids, logs never containing source |
 | `tests/limits.rs` | Run and compile timeouts, output caps, floods, scope properties (memory, CPU, tasks), cleanup of every container, queue full / server busy, parallel requests, runaway programs not blocking others |
 | `tests/reload.rs` | Reload on `SIGHUP`: add, change, remove, invalid sets rejected, in-flight requests, startup refusing a bad set, images that vanish and return |
+| `tests/logging.rs` | The log: one JSON line per request, stage timings, outcomes, error codes in the response and the log, internal reasons logged but not returned, submitted text never logged, level and format settings |
 | `tests/cli.rs` | `--help`, usage errors, `doctor` failing cleanly, dry runs changing nothing, the language listing |
 
 How the fakes work: the fake engine (`tests/fixtures/fake-engine.sh`) treats each container as a directory and **runs the submitted "program" as a shell script**, so a test can say `sleep 5`, `exit 137` or `yes x | head -c 100000`. It logs every container start and removal, which is how tests prove nothing is left behind. The fake `systemd-run` records the scope properties so tests can check the limits that were requested. `tests/common/mod.rs` is the harness (server startup, a tiny HTTP client, polling helpers).

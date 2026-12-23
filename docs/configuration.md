@@ -30,10 +30,14 @@ max_output_bytes = 262144
 memory_mib = 256
 cpus = "1.0"
 pids_limit = 64
+
+[logging]
+level = "info"
+format = "json"
 ```
 
 | Key | Meaning |
-|---|---|
+| --- | --- |
 | `server.bind` | Address of the API. Keep it on `127.0.0.1` unless something in front adds authentication. |
 | `server.max_body_bytes` | Largest accepted request body. There is deliberately no limit on code length; the client (for example Discord) enforces its own. |
 | `pool.max_concurrent` | Sandboxes running at once. Size it against RAM: worst case is this number times the largest `memory_mib`. |
@@ -49,6 +53,9 @@ pids_limit = 64
 | `limits.memory_mib` | Memory limit of a sandbox (includes the tmpfs contents and the gVisor sentry's own use). |
 | `limits.cpus` | CPU quota as a decimal number of cores, for example `"1.0"` or `"2.5"`. |
 | `limits.pids_limit` | Task limit; the effective value is `max(pids_limit, 256)` because gVisor's host threads count. |
+| `limits.deadline_slack_ms` | Optional, default 60000. Extra time on top of the compile and run timeouts before a whole request is abandoned with `504`. Covers a stalled container start or copy. |
+| `logging.level` | Optional, default `info`. A level or a filter such as `wasabi=debug`; the `RUST_LOG` variable overrides it. |
+| `logging.format` | Optional, default `json`. `json` (one object per line) or `pretty`. See [operations](operations.md#logs). |
 
 Unknown keys, such as old `admin_bind` or `max_code_chars` lines, are ignored.
 
@@ -72,7 +79,7 @@ compile_timeout_ms = 30000
 ```
 
 | Key | Required | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `name` | yes | Language name used in requests. |
 | `version` | yes | Version string; requests must match it exactly (or use `*`). |
 | `aliases` | no | Other names for the language. |

@@ -3,7 +3,7 @@
 The API is small and Piston-compatible for the two calls a bot needs. Everything is JSON. Every response, success or error, carries an `x-request-id` header, and error bodies repeat it; quote it when reporting a problem, because the same id appears in the service log.
 
 | Method and path | Purpose |
-|---|---|
+| --- | --- |
 | `GET /healthz` | Liveness check; returns `ok`. |
 | `GET /api/v2/runtimes` | Languages that can run now. |
 | `POST /api/v2/execute` | Run a snippet. |
@@ -34,7 +34,7 @@ Request:
 ```
 
 | Field | Required | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `language` | yes | A language name or alias. |
 | `version` | no | Exact version string, or `*` or omitted for the highest installed version. Not a range. |
 | `files` | yes | **Exactly one** file. Only `content` is used; a `name` field is accepted and ignored. The file gets the manifest's `filename`. |
@@ -61,7 +61,7 @@ Response (`200`):
 ```
 
 | Field | Meaning |
-|---|---|
+| --- | --- |
 | `compile` | `null` for interpreted languages; otherwise the result of the compile stage. |
 | `run` | Result of the run stage. If the compile stage failed, `run` repeats the compile result so a client that only reads `run` still shows the error. |
 | `stdout`, `stderr` | Captured text, each cut at `max_output_bytes`. |
@@ -75,18 +75,19 @@ Kills are reported in plain language in `stderr`: for example `program was kille
 
 ## Errors
 
-Errors are `{"message": "...", "request_id": "..."}` with these statuses:
+Every error is `{"message": "...", "request_id": "...", "error_code": "..."}`. `message` is for people and may be reworded; **`error_code` is stable** and meant for programs.
 
-| Status | Message | Meaning |
-|---|---|---|
-| 400 | (parser text) | Body is not valid JSON or is missing/has wrongly typed fields. |
-| 400 | `exactly one file is supported` | `files` must have one entry. |
-| 400 | `unknown runtime` | No manifest matches the language and version. |
-| 400 | `language detected but not installed: ask the administrator to install it` | The manifest exists but its image does not (`wasabi add` it). |
-| 503 | `queue full` | Running slots and the waiting queue are both full. Retry later. |
-| 503 | `server busy` | Waited `acquire_timeout_ms` for a slot without getting one. |
-| 502 | `sandbox failure` | Wasabi could not run the container (image or engine problem, or the overall deadline passed). Details are in the service log under the `request_id`. |
-| 413 | `request body is larger than N bytes` | Body larger than `max_body_bytes`. |
+| Status | `error_code` | Message | Meaning |
+| --- | --- | --- | --- |
+| 400 | `bad_request` | (parser text) | Body is not valid JSON, or fields are missing or have the wrong type. |
+| 400 | `one_file_required` | `exactly one file is supported` | `files` must have one entry. |
+| 400 | `unknown_runtime` | `unknown runtime` | No manifest matches the language and version. |
+| 400 | `not_installed` | `language detected but not installed: ask the administrator to install it` | The manifest exists but its image does not (`wasabi add` it). |
+| 413 | `body_too_large` | `request body is larger than N bytes` | Body larger than `max_body_bytes`. |
+| 503 | `queue_full` | `queue full` | Running slots and the waiting queue are both full. Retry later. |
+| 503 | `server_busy` | `server busy` | Waited `acquire_timeout_ms` for a slot without getting one. |
+| 502 | `sandbox_failed` | `sandbox failure` | Wasabi could not run the container. The reason is in the service log under the `request_id`; it is not returned. |
+| 504 | `deadline_exceeded` | `request exceeded its overall time limit` | A stage stalled past the overall deadline (compile timeout + run timeout + `deadline_slack_ms`). |
 
 **Client advice:** check the HTTP status *before* decoding the body as a result. Error bodies have a different shape (`message`, not `run`), and a client that always decodes the result type will show an unrelated decoding error instead of the message.
 

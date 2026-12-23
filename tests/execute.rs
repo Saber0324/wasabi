@@ -245,5 +245,5 @@ fn source_code_is_never_logged() {
     s.execute("sh", "echo SECRET-MARKER-12345");
     s.execute("sh", "exit 9; echo SECRET-MARKER-12345");
     assert!(!s.server_log().contains("SECRET-MARKER"), "{}", s.server_log());
-    assert!(s.server_log().contains("executed"));
+    assert!(s.server_log().contains("request finished"));
 }

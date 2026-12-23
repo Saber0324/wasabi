@@ -2,7 +2,7 @@ use serde::Deserialize;
 use std::{collections::HashSet, fs, net::SocketAddr, path::{Path, PathBuf}};
 
 #[derive(Deserialize)]
-pub struct Config { pub server: Server, pub pool: Pool, pub runtime: Runtime, pub limits: Limits }
+pub struct Config { pub server: Server, pub pool: Pool, pub runtime: Runtime, pub limits: Limits, #[serde(default)] pub logging: Logging }
 #[derive(Deserialize)]
 pub struct Server { pub bind: SocketAddr, pub max_body_bytes: usize }
 #[derive(Deserialize)]
@@ -10,7 +10,26 @@ pub struct Pool { pub max_concurrent: usize, pub queue_capacity: usize, pub acqu
 #[derive(Deserialize)]
 pub struct Runtime { pub engine: String, pub oci_runtime: String, pub runtime_flags: Vec<String>, pub languages_dir: PathBuf, pub scratch_tmpfs_mib: u64 }
 #[derive(Deserialize)]
-pub struct Limits { pub default_compile_timeout_ms: u64, pub default_run_timeout_ms: u64, pub max_output_bytes: u64, pub memory_mib: u64, pub cpus: String, pub pids_limit: u64 }
+pub struct Logging {
+    /// A level (`error`, `warn`, `info`, `debug`) or a full filter such as `wasabi=debug`. `RUST_LOG` overrides it.
+    #[serde(default = "info")]
+    pub level: String,
+    /// `json` (one object per line) or `pretty` (for reading in a terminal).
+    #[serde(default = "json")]
+    pub format: String,
+}
+impl Default for Logging {
+    fn default() -> Self { Self { level: info(), format: json() } }
+}
+fn info() -> String { "info".into() }
+fn json() -> String { "json".into() }
+fn slack() -> u64 { 60_000 }
+
+#[derive(Deserialize)]
+pub struct Limits { pub default_compile_timeout_ms: u64, pub default_run_timeout_ms: u64, pub max_output_bytes: u64, pub memory_mib: u64, pub cpus: String, pub pids_limit: u64,
+    /// Extra time, on top of the compile and run timeouts, before a whole request is abandoned.
+    #[serde(default = "slack")]
+    pub deadline_slack_ms: u64 }
 
 #[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -198,6 +217,17 @@ mod tests {
         let cfg: Config = toml::from_str(include_str!("../config.toml")).expect("config.toml is valid");
         assert!(cfg.server.bind.ip().is_loopback(), "the example config must not listen publicly");
         assert!(cfg.pool.max_concurrent > 0 && cfg.limits.memory_mib > 0);
+    }
+
+    #[test]
+    fn logging_and_deadline_have_defaults_and_can_be_set() {
+        let base = include_str!("../config.toml").replace("[logging]", "[ignored]");
+        let cfg: Config = toml::from_str(&base).expect("valid");
+        assert_eq!((cfg.logging.level.as_str(), cfg.logging.format.as_str()), ("info", "json"));
+        assert_eq!(cfg.limits.deadline_slack_ms, 60_000);
+        let custom = include_str!("../config.toml").replace("level = \"info\"\nformat = \"json\"", "level = \"debug\"\nformat = \"pretty\"");
+        let cfg: Config = toml::from_str(&custom).expect("valid");
+        assert_eq!((cfg.logging.level.as_str(), cfg.logging.format.as_str()), ("debug", "pretty"));
     }
 
     #[test]

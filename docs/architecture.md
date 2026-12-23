@@ -13,7 +13,7 @@
 7. **Run** the program with the request's stdin and args, with its own timeout.
 8. **Clean up.** The container is removed with `rm -f -t 0` (immediate kill) *before* the response is sent and the slot is released.
 
-An **overall deadline** of compile timeout + run timeout + 60 s covers any step that stalls. If it passes, the request fails with `502 sandbox failure`, and the container is still removed.
+An **overall deadline** of compile timeout + run timeout + `deadline_slack_ms` (default 60 s) covers any step that stalls. If it passes, the request fails with `504 deadline_exceeded`, and the container is still removed.
 
 ## The sandbox
 
@@ -39,7 +39,7 @@ The sandboxes are **ephemeral**: one container per request, destroyed afterwards
 | CPU | systemd scope `CPUQuota` | `cpus`, per language or global |
 | Threads/tasks | systemd scope `TasksMax` (at least 256, because gVisor's host threads count) | `pids_limit` |
 | Compile and run time | Wasabi kills the exec after the timeout | `compile_timeout_ms`, `run_timeout_ms` |
-| Whole request | Overall deadline in the API | derived (see above) |
+| Whole request | Overall deadline in the API | derived, plus `deadline_slack_ms` |
 | Output | Each stream is cut at `max_output_bytes`; the rest is discarded | `max_output_bytes` |
 | Request body | Rejected above `max_body_bytes` | `max_body_bytes` |
 | Concurrency | Two semaphores (running, waiting) | `[pool]` |

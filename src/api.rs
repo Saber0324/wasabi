@@ -1,4 +1,4 @@
-use crate::{backend::{Gvisor, Job, SandboxBackend}, config::{Config, Language, load_languages, mark_installed}};
+use crate::{backend::{Failed, Gvisor, Job, SandboxBackend, Timings, since}, config::{Config, Language, load_languages, mark_installed}};
 use arc_swap::ArcSwap;
 use axum::{Json, Router, extract::{DefaultBodyLimit, State, rejection::JsonRejection}, http::StatusCode,
     response::{IntoResponse, Response}, routing::{get, post}};
@@ -13,6 +13,14 @@ impl App {
         let admitted = Semaphore::new(cfg.pool.max_concurrent + cfg.pool.queue_capacity);
         let active = Semaphore::new(cfg.pool.max_concurrent);
         Self { cfg, languages: ArcSwap::from_pointee(languages), admitted, active }
+    }
+
+    /// Sandboxes running right now.
+    fn running(&self) -> usize { self.cfg.pool.max_concurrent - self.active.available_permits() }
+
+    /// Requests running or waiting for a slot.
+    fn in_flight(&self) -> usize {
+        self.cfg.pool.max_concurrent + self.cfg.pool.queue_capacity - self.admitted.available_permits()
     }
 }
 
@@ -44,8 +52,23 @@ struct Source { content: String }
 #[derive(Deserialize)]
 struct Request { language: String, version: Option<String>, files: Vec<Source>, stdin: Option<String>, args: Option<Vec<String>> }
 
-fn fail(status: StatusCode, message: &str, id: &str) -> Response {
-    (status, [("x-request-id", id.to_owned())], Json(json!({ "message": message, "request_id": id }))).into_response()
+/// The JSON error every failure returns. `error_code` is stable and meant for programs; `message` for people.
+fn respond(status: StatusCode, code: &'static str, message: &str, id: &str) -> Response {
+    (status, [("x-request-id", id.to_owned())], Json(json!({ "message": message, "request_id": id, "error_code": code }))).into_response()
+}
+
+/// Refuses a request before any sandbox is started, and logs why.
+fn reject(app: &App, status: StatusCode, code: &'static str, message: &str, id: &str, language: Option<&str>) -> Response {
+    // The language name comes from the client: bound its length in the log.
+    let language = language.map(|l| l.chars().take(64).collect::<String>());
+    let status_code = status.as_u16();
+    if status == StatusCode::SERVICE_UNAVAILABLE {
+        let (running, in_flight) = (app.running(), app.in_flight());
+        tracing::warn!(request_id = %id, status = status_code, error_code = code, language, running, in_flight, "request rejected");
+    } else {
+        tracing::info!(request_id = %id, status = status_code, error_code = code, language, "request rejected");
+    }
+    respond(status, code, message, id)
 }
 
 /// Picks the language a request asks for: an exact version, or the highest installed one.
@@ -58,50 +81,79 @@ fn select_language<'a>(languages: &'a [Language], name: &str, version: Option<&s
 }
 
 async fn execute(State(app): State<Arc<App>>, body: Result<Json<Request>, JsonRejection>) -> Response {
+    let total = Instant::now();
     let id = uuid::Uuid::new_v4().to_string();
     let req = match body {
         Ok(Json(req)) => req,
-        Err(e) => {
-            tracing::warn!(request_id = %id, error = %e.body_text(), "rejected request");
-            if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                let limit = app.cfg.server.max_body_bytes;
-                return fail(StatusCode::PAYLOAD_TOO_LARGE, &format!("request body is larger than {limit} bytes"), &id);
-            }
-            return fail(StatusCode::BAD_REQUEST, &e.body_text(), &id);
+        Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            let message = format!("request body is larger than {} bytes", app.cfg.server.max_body_bytes);
+            return reject(&app, StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", &message, &id, None);
         }
+        // The parser's text goes to the client, not the log: it can quote what was submitted.
+        Err(e) => return reject(&app, StatusCode::BAD_REQUEST, "bad_request", &e.body_text(), &id, None),
     };
-    let [file] = req.files.as_slice() else { return fail(StatusCode::BAD_REQUEST, "exactly one file is supported", &id) };
+    let asked = Some(req.language.as_str());
+    let [file] = req.files.as_slice() else {
+        return reject(&app, StatusCode::BAD_REQUEST, "one_file_required", "exactly one file is supported", &id, asked);
+    };
     let args = req.args.as_deref().unwrap_or_default();
     let languages = app.languages.load_full();
-    let lang = select_language(&languages, &req.language, req.version.as_deref());
-    let Some(lang) = lang else { return fail(StatusCode::BAD_REQUEST, "unknown runtime", &id) };
+    let Some(lang) = select_language(&languages, &req.language, req.version.as_deref()) else {
+        return reject(&app, StatusCode::BAD_REQUEST, "unknown_runtime", "unknown runtime", &id, asked);
+    };
     if !lang.installed {
-        return fail(StatusCode::BAD_REQUEST, "language detected but not installed: ask the administrator to install it", &id);
+        let message = "language detected but not installed: ask the administrator to install it";
+        return reject(&app, StatusCode::BAD_REQUEST, "not_installed", message, &id, asked);
     }
 
-    let Ok(_slot) = app.admitted.try_acquire() else { return fail(StatusCode::SERVICE_UNAVAILABLE, "queue full", &id) };
+    let queued = Instant::now();
+    let Ok(_slot) = app.admitted.try_acquire() else {
+        return reject(&app, StatusCode::SERVICE_UNAVAILABLE, "queue_full", "queue full", &id, asked);
+    };
     let wait = Duration::from_millis(app.cfg.pool.acquire_timeout_ms);
     let Ok(Ok(_permit)) = tokio::time::timeout(wait, app.active.acquire()).await else {
-        return fail(StatusCode::SERVICE_UNAVAILABLE, "server busy", &id);
+        return reject(&app, StatusCode::SERVICE_UNAVAILABLE, "server_busy", "server busy", &id, asked);
     };
-    let began = Instant::now();
+    let queue_ms = since(queued);
+
     let job = Job { id: &id, code: &file.content, stdin: req.stdin.as_deref().unwrap_or_default(), args };
     let limits = &app.cfg.limits;
     let budget = lang.compile_timeout_ms.unwrap_or(limits.default_compile_timeout_ms)
-        + lang.run_timeout_ms.unwrap_or(limits.default_run_timeout_ms) + 60_000;
-    let result = tokio::time::timeout(Duration::from_millis(budget), Gvisor.execute(&app.cfg, lang, job))
-        .await
-        .unwrap_or_else(|_| Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "request exceeded its overall deadline")));
-    let duration_ms = began.elapsed().as_millis();
+        + lang.run_timeout_ms.unwrap_or(limits.default_run_timeout_ms) + limits.deadline_slack_ms;
+    let result = match tokio::time::timeout(Duration::from_millis(budget), Gvisor.execute(&app.cfg, lang, job)).await {
+        Ok(result) => result,
+        Err(_) => Err(Failed { stage: "deadline", message: "request exceeded its overall deadline".into(), timings: Timings::default() }),
+    };
     match result {
         Ok(done) => {
-            tracing::info!(request_id = %id, language = %lang.name, version = %lang.version, %duration_ms, "executed");
+            let t = done.timings;
+            tracing::info!(
+                request_id = %id, language = %lang.name, version = %lang.version, status = 200u16, outcome = done.outcome(),
+                total_ms = since(total), queue_ms, start_ms = t.start_ms, copy_ms = t.copy_ms, compile_ms = t.compile_ms,
+                run_ms = t.run_ms, cleanup_ms = t.cleanup_ms,
+                compile_code = done.compile.as_ref().and_then(|c| c.code), run_code = done.run.code, signal = done.run.signal,
+                stdout_bytes = done.run.stdout.len(), stderr_bytes = done.run.stderr.len(),
+                source_bytes = file.content.len(), stdin_bytes = req.stdin.as_deref().map_or(0, str::len),
+                running = app.running(), in_flight = app.in_flight(),
+                "request finished");
             ([("x-request-id", id)], Json(json!({ "language": lang.name, "version": lang.version,
                 "compile": done.compile, "run": done.run }))).into_response()
         }
-        Err(error) => {
-            tracing::error!(request_id = %id, language = %lang.name, %duration_ms, %error, "sandbox failed");
-            fail(StatusCode::BAD_GATEWAY, "sandbox failure", &id)
+        Err(failed) => {
+            let t = failed.timings;
+            let (status, code, message) = if failed.stage == "deadline" {
+                (StatusCode::GATEWAY_TIMEOUT, "deadline_exceeded", "request exceeded its overall time limit")
+            } else {
+                (StatusCode::BAD_GATEWAY, "sandbox_failed", "sandbox failure")
+            };
+            // The internal reason is logged, never returned to the client.
+            tracing::error!(
+                request_id = %id, language = %lang.name, version = %lang.version, status = status.as_u16(), error_code = code,
+                stage = failed.stage, reason = %failed.message,
+                total_ms = since(total), queue_ms, start_ms = t.start_ms, copy_ms = t.copy_ms, compile_ms = t.compile_ms,
+                run_ms = t.run_ms, cleanup_ms = t.cleanup_ms, running = app.running(), in_flight = app.in_flight(),
+                "request failed");
+            respond(status, code, message, &id)
         }
     }
 }
