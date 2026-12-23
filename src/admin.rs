@@ -198,3 +198,38 @@ fn install(manifest: &Path, cfg: &Config) -> Res<()> {
     if existed { sudo(&["rm", &backup])?; }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_is_shown_in_mib_or_unknown() {
+        assert_eq!(mib("1048576"), "1 MiB");
+        assert_eq!(mib(" 5242880\n"), "5 MiB");
+        assert_eq!(mib("18446744073709551615"), "unknown");
+        assert_eq!(mib("[not set]"), "unknown");
+    }
+
+    #[test]
+    fn report_shows_everything_by_default() {
+        for s in [Section::Storage, Section::Images, Section::Containers, Section::Folders, Section::Memory, Section::Languages] {
+            assert!(wants(&[], s));
+            assert!(wants(&[Section::All], s));
+        }
+    }
+
+    #[test]
+    fn report_shows_only_what_was_asked() {
+        assert!(wants(&[Section::Memory], Section::Memory));
+        assert!(!wants(&[Section::Memory], Section::Images));
+        assert!(wants(&[Section::Images, Section::Memory], Section::Images));
+    }
+
+    #[test]
+    fn disk_means_storage_images_and_folders() {
+        let disk = [Section::Disk];
+        assert!(wants(&disk, Section::Storage) && wants(&disk, Section::Images) && wants(&disk, Section::Folders));
+        assert!(!wants(&disk, Section::Memory) && !wants(&disk, Section::Containers) && !wants(&disk, Section::Languages));
+    }
+}

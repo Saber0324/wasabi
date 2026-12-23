@@ -1,0 +1,6 @@
+#!/bin/sh
+# Records the scope properties, then runs the command after `--` like the real one.
+echo "$@" >> "${FAKE_STATE:?FAKE_STATE is not set}/scopes"
+while [ "$1" != "--" ]; do shift; done
+shift
+exec "$@"

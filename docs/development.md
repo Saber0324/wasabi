@@ -4,7 +4,7 @@
 
 ```sh
 cargo build --release          # binary at target/release/wasabi
-cargo test                     # unit tests (few so far)
+cargo test                     # unit and integration tests
 ```
 
 Rust 1.89 or newer (edition 2024).
@@ -19,6 +19,8 @@ Rust 1.89 or newer (edition 2024).
 | `just install` | Build, then install to `/usr/local/bin/wasabi` (sudo) |
 | `just restart` | Restart the service so it runs the installed binary |
 | `just deploy` | `install` and `restart` |
+| `just test` | `cargo test` (unit and integration tests) |
+| `just live` | The live suite against the running service |
 | `just fmt` / `just check` | Format; format check, clippy (`-D warnings`) and tests |
 | `just deb` | Build the Debian package |
 | `just logs` | Last 40 lines of the service log |
@@ -41,28 +43,45 @@ sh packaging/build-deb.sh        # builds inside a Debian 12 container (needs po
 
 Produces `target/deb/wasabi_<version>_<arch>.deb`. Building in Debian 12 keeps the binary compatible with Debian 12 and newer; a build on a newer system may need a libc the server lacks. The package installs the binary, the user unit, and `/usr/share/wasabi/` (example config, `languages/`, `images/`). It creates no users and changes no system settings: run `wasabi setup` afterwards. It declares dependencies on `podman`, `uidmap`, `sudo`, `dbus-user-session`, `systemd-container`, `passwd`; gVisor must be installed separately. `Cargo.lock` must be committed (the build uses `--locked`).
 
-## Manual tests
+## Tests
 
-There is no automated end-to-end suite yet (it needs a real gVisor and Podman). `scripts/try.py <language> <file>` sends a file to the local API and prints the timing and results:
+Three layers, from fast to realistic.
+
+### 1. Unit tests (inside the source files)
+
+`cargo test` runs them. They cover the pure logic of each module: manifest validation (`config.rs`), language and version selection and request parsing (`api.rs`), output capping, timeouts and kill explanations using real child processes (`backend.rs`), uid-range selection and quoting (`setup.rs`), report sections and memory formatting (`admin.rs`), and the whole command-line definition (`cli.rs`). They also check that the shipped `config.toml` and `languages/*.toml` stay valid.
+
+### 2. Integration tests (`tests/*.rs`)
+
+These start the real `wasabi serve` binary and talk HTTP to it, but replace Podman and `systemd-run` with fakes (`tests/fixtures/`), so they run anywhere, in a few seconds, without gVisor or root.
+
+| File | Covers |
+|---|---|
+| `tests/execute.rs` | Results, stdin/args, unicode, versions and aliases, compile and run stages, every kind of bad request, error shape and request ids, logs never containing source |
+| `tests/limits.rs` | Run and compile timeouts, output caps, floods, scope properties (memory, CPU, tasks), cleanup of every container, queue full / server busy, parallel requests, runaway programs not blocking others |
+| `tests/reload.rs` | Reload on `SIGHUP`: add, change, remove, invalid sets rejected, in-flight requests, startup refusing a bad set, images that vanish and return |
+| `tests/cli.rs` | `--help`, usage errors, `doctor` failing cleanly, dry runs changing nothing, the language listing |
+
+How the fakes work: the fake engine (`tests/fixtures/fake-engine.sh`) treats each container as a directory and **runs the submitted "program" as a shell script**, so a test can say `sleep 5`, `exit 137` or `yes x | head -c 100000`. It logs every container start and removal, which is how tests prove nothing is left behind. The fake `systemd-run` records the scope properties so tests can check the limits that were requested. `tests/common/mod.rs` is the harness (server startup, a tiny HTTP client, polling helpers).
+
+What they **cannot** prove: that gVisor isolates anything, that the systemd scope really enforces memory and CPU, or that kernel out-of-memory kills look as expected. That is the job of layer 3.
+
+### 3. Live suite (`scripts/live.py`)
+
+Runs against a real, running service. Standard library only.
 
 ```sh
-python3 scripts/try.py python tests/loop.py
+python3 scripts/live.py                      # everything
+python3 scripts/live.py --list               # show the tests
+python3 scripts/live.py --only loop --only flood
+python3 scripts/live.py --language zig       # smoke-test one language
+python3 scripts/live.py --skip-slow --report # skip the burst; show leftovers and memory afterwards
+python3 scripts/live.py run python file.py   # send one file (replaces scripts/try.py)
 ```
 
-Run these after changes to the sandbox, limits or cleanup code, and then `wasabi report containers` (nothing left over):
+It runs hello world (and a syntax-error program) for every installed language it has a snippet for, then hostile programs: infinite loop, output flood, memory hog, filling `/tmp`, fork bomb, network access, looking for host files, parallel loops and a 40-request burst. The service must answer correctly *and* stay healthy afterwards. Use `--report` (or `wasabi report containers memory`) to check nothing was left behind. **Run it only against a real gVisor setup:** the programs are genuinely hostile.
 
-| Test | Expected |
-|---|---|
-| Hello world in each language | Correct output, exit code 0 |
-| Program with a compile error | `compile.code` non-zero, same text in `run` |
-| `while True: pass` | About the run timeout (3 s), `signal: SIGKILL` |
-| Three infinite loops at once (`&` in the shell) | All finish together, not one after another |
-| `while True: print("x" * 1000)` | Stops at the timeout; output about 256 KiB |
-| `x = bytearray(1024**3)` | Killed, message about the memory limit |
-| `import os\nwhile True: os.fork()` | Only that sandbox dies; the service keeps answering |
-| 50 requests at once | Only `200` and `503`; no leftover containers or scopes |
-| Unknown language | `400 unknown runtime` |
-| Language whose image was removed | `400 language detected but not installed` |
+Run the live suite after changes to the sandbox, limits or cleanup code, and after adding a language.
 
 ## Conventions
 

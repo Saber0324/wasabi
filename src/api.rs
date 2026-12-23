@@ -48,24 +48,32 @@ fn fail(status: StatusCode, message: &str, id: &str) -> Response {
     (status, [("x-request-id", id.to_owned())], Json(json!({ "message": message, "request_id": id }))).into_response()
 }
 
+/// Picks the language a request asks for: an exact version, or the highest installed one.
+fn select_language<'a>(languages: &'a [Language], name: &str, version: Option<&str>) -> Option<&'a Language> {
+    let wanted = version.filter(|v| *v != "*");
+    languages.iter()
+        .filter(|l| l.enabled && (l.name == name || l.aliases.iter().any(|a| a == name)))
+        .filter(|l| wanted.is_none_or(|v| v == l.version))
+        .max_by_key(|l| (l.installed, l.version.split('.').map(|p| p.parse().unwrap_or(0)).collect::<Vec<u64>>()))
+}
+
 async fn execute(State(app): State<Arc<App>>, body: Result<Json<Request>, JsonRejection>) -> Response {
     let id = uuid::Uuid::new_v4().to_string();
     let req = match body {
         Ok(Json(req)) => req,
         Err(e) => {
             tracing::warn!(request_id = %id, error = %e.body_text(), "rejected request");
+            if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                let limit = app.cfg.server.max_body_bytes;
+                return fail(StatusCode::PAYLOAD_TOO_LARGE, &format!("request body is larger than {limit} bytes"), &id);
+            }
             return fail(StatusCode::BAD_REQUEST, &e.body_text(), &id);
         }
     };
     let [file] = req.files.as_slice() else { return fail(StatusCode::BAD_REQUEST, "exactly one file is supported", &id) };
     let args = req.args.as_deref().unwrap_or_default();
-    let wanted = req.version.as_deref().filter(|v| *v != "*");
     let languages = app.languages.load_full();
-    // Versions are exact, or the latest when omitted.
-    let lang = languages.iter()
-        .filter(|l| l.enabled && (l.name == req.language || l.aliases.contains(&req.language)))
-        .filter(|l| wanted.is_none_or(|v| v == l.version))
-        .max_by_key(|l| (l.installed, l.version.split('.').map(|p| p.parse().unwrap_or(0)).collect::<Vec<u64>>()));
+    let lang = select_language(&languages, &req.language, req.version.as_deref());
     let Some(lang) = lang else { return fail(StatusCode::BAD_REQUEST, "unknown runtime", &id) };
     if !lang.installed {
         return fail(StatusCode::BAD_REQUEST, "language detected but not installed: ask the administrator to install it", &id);
@@ -109,4 +117,88 @@ pub fn public(app: Arc<App>) -> Router {
     Router::new().route("/healthz", get(|| async { "ok" }))
         .route("/api/v2/runtimes", get(runtimes)).route("/api/v2/execute", post(execute))
         .layer(DefaultBodyLimit::max(limit)).with_state(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lang(name: &str, version: &str, extra: &str, installed: bool) -> Language {
+        let text = format!("name = {name:?}\nversion = {version:?}\nimage = \"i\"\nfilename = \"f\"\nrun = [\"r\"]\n{extra}");
+        let mut l: Language = toml::from_str(&text).expect("manifest");
+        l.installed = installed;
+        l
+    }
+
+    fn pick<'a>(set: &'a [Language], name: &str, version: Option<&str>) -> Option<&'a str> {
+        select_language(set, name, version).map(|l| l.version.as_str())
+    }
+
+    #[test]
+    fn highest_version_wins_numerically_not_alphabetically() {
+        let set = [lang("py", "3.9", "", true), lang("py", "3.12", "", true), lang("py", "3.10", "", true)];
+        assert_eq!(pick(&set, "py", None), Some("3.12"));
+        assert_eq!(pick(&set, "py", Some("*")), Some("3.12"));
+        let set = [lang("rust", "1.99.0", "", true), lang("rust", "1.100.1", "", true)];
+        assert_eq!(pick(&set, "rust", None), Some("1.100.1"));
+    }
+
+    #[test]
+    fn exact_version_is_exact() {
+        let set = [lang("py", "3.9", "", true), lang("py", "3.12", "", true)];
+        assert_eq!(pick(&set, "py", Some("3.9")), Some("3.9"));
+        assert_eq!(pick(&set, "py", Some("3")), None);
+        assert_eq!(pick(&set, "py", Some("3.9.1")), None);
+    }
+
+    #[test]
+    fn aliases_work_and_unknown_names_do_not() {
+        let set = [lang("python", "3.12", "aliases = [\"py\", \"python3\"]\n", true)];
+        assert_eq!(pick(&set, "py", None), Some("3.12"));
+        assert_eq!(pick(&set, "python3", None), Some("3.12"));
+        assert_eq!(pick(&set, "ruby", None), None);
+    }
+
+    #[test]
+    fn disabled_languages_are_invisible() {
+        let set = [lang("py", "1", "enabled = false\n", true)];
+        assert_eq!(pick(&set, "py", None), None);
+    }
+
+    #[test]
+    fn installed_beats_higher_but_missing() {
+        let set = [lang("py", "1", "", true), lang("py", "2", "", false)];
+        assert_eq!(pick(&set, "py", None), Some("1"));
+    }
+
+    #[test]
+    fn a_missing_language_is_still_found_so_the_caller_can_explain() {
+        let set = [lang("py", "1", "", false)];
+        assert_eq!(pick(&set, "py", None), Some("1"));
+        assert!(!select_language(&set, "py", None).expect("found").installed);
+    }
+
+    #[test]
+    fn request_accepts_minimal_full_and_null_forms() {
+        let r: Request = serde_json::from_str(r#"{"language":"py","files":[{"content":"x"}]}"#).expect("minimal");
+        assert!(r.stdin.is_none() && r.args.is_none() && r.version.is_none());
+        let r: Request = serde_json::from_str(r#"{"language":"py","version":"*","files":[{"content":"x"}],"stdin":"in","args":["a"]}"#).expect("full");
+        assert_eq!((r.stdin.as_deref(), r.args.as_deref().map(<[String]>::len)), (Some("in"), Some(1)));
+        let r: Request = serde_json::from_str(r#"{"language":"py","files":[{"content":"x"}],"stdin":null,"args":null}"#).expect("nulls");
+        assert!(r.stdin.is_none() && r.args.is_none());
+    }
+
+    #[test]
+    fn request_ignores_extra_file_fields() {
+        let r: Request = serde_json::from_str(r#"{"language":"py","files":[{"name":"main.py","content":"x","encoding":"utf8"}]}"#).expect("valid");
+        assert_eq!(r.files[0].content, "x");
+    }
+
+    #[test]
+    fn request_rejects_bad_shapes() {
+        for bad in [r#"{"files":[{"content":"x"}]}"#, r#"{"language":"py"}"#, r#"{"language":"py","files":"x"}"#,
+            r#"{"language":"py","files":[{}]}"#, r#"{"language":1,"files":[]}"#, "not json"] {
+            assert!(serde_json::from_str::<Request>(bad).is_err(), "{bad}");
+        }
+    }
 }

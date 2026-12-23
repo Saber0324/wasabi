@@ -79,3 +79,62 @@ pub struct Steps {
     #[arg(short, long)]
     pub yes: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("wasabi").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn definition_is_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn add_needs_at_least_one_manifest() {
+        assert!(parse(&["add"]).is_err());
+        let Command::Add { manifests } = parse(&["add", "a.toml", "b.toml", "c.toml"]).expect("valid").command else { panic!("not add") };
+        assert_eq!(manifests.len(), 3);
+    }
+
+    #[test]
+    fn setup_accepts_its_old_spelling_and_flags() {
+        for name in ["setup", "set-up"] {
+            let Command::Setup(s) = parse(&[name, "--dry-run", "-y"]).expect("valid").command else { panic!("not setup") };
+            assert!(s.dry_run && s.yes);
+        }
+        let Command::Uninstall(s) = parse(&["uninstall"]).expect("valid").command else { panic!("not uninstall") };
+        assert!(!s.dry_run && !s.yes);
+    }
+
+    #[test]
+    fn report_takes_any_number_of_sections() {
+        let Command::Report { sections } = parse(&["report"]).expect("valid").command else { panic!("not report") };
+        assert!(sections.is_empty());
+        let Command::Report { sections } = parse(&["report", "images", "memory"]).expect("valid").command else { panic!("not report") };
+        assert!(sections == [Section::Images, Section::Memory]);
+        assert!(parse(&["report", "nonsense"]).is_err());
+    }
+
+    #[test]
+    fn prune_has_a_yes_flag() {
+        let Command::Prune { yes } = parse(&["prune", "--yes"]).expect("valid").command else { panic!("not prune") };
+        assert!(yes);
+    }
+
+    #[test]
+    fn config_option_works_after_the_command() {
+        assert_eq!(parse(&["serve", "-c", "x.toml"]).expect("valid").config.to_str(), Some("x.toml"));
+        assert_eq!(parse(&["serve"]).expect("valid").config.to_str(), Some("config.toml"));
+    }
+
+    #[test]
+    fn unknown_commands_and_missing_commands_are_errors() {
+        assert!(parse(&["frobnicate"]).is_err());
+        assert!(parse(&[]).is_err());
+    }
+}

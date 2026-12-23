@@ -86,7 +86,7 @@ Errors are `{"message": "...", "request_id": "..."}` with these statuses:
 | 503 | `queue full` | Running slots and the waiting queue are both full. Retry later. |
 | 503 | `server busy` | Waited `acquire_timeout_ms` for a slot without getting one. |
 | 502 | `sandbox failure` | Wasabi could not run the container (image or engine problem, or the overall deadline passed). Details are in the service log under the `request_id`. |
-| 413 | (axum default) | Body larger than `max_body_bytes`. |
+| 413 | `request body is larger than N bytes` | Body larger than `max_body_bytes`. |
 
 **Client advice:** check the HTTP status *before* decoding the body as a result. Error bodies have a different shape (`message`, not `run`), and a client that always decodes the result type will show an unrelated decoding error instead of the message.
 
