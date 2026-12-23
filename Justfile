@@ -10,16 +10,18 @@ default:
 build:
     cargo build --release
 
-# Build and install the binary. A running service keeps the old one until restarted.
-install: build
-    sudo install -m 0755 target/release/{{bin}} {{dest}}
+# Build and install the binary. 
+setup *args: build
+  {{justfile_directory()}}/target/release/{{bin}} setup {{args}}
 
 # Restart the service so it runs the installed binary.
 restart:
     {{service}} restart wasabi.service
 
 # Build, install and restart.
-deploy: install restart
+deploy: build && restart
+      sudo install -m 0755 {{justfile_directory()}}/target/release/{{bin}} {{dest}}
+
 
 # Format the code.
 fmt:
