@@ -1,6 +1,6 @@
 # Wasabi
 
-> ![NOTE]
+> [!NOTE]
 > This project was almost entirely vibe coded (By Claude Sonnet 5.5), it has not been thoroughly tested
 > or sanitized, so it might have bugs or vulnerabilities
 > code execution should be fine since it's handled by gVisor.
