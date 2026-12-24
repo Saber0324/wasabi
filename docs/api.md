@@ -3,7 +3,7 @@
 The API is small and Piston-compatible for the two calls a bot needs. Everything is JSON. Every response, success or error, carries an `x-request-id` header, and error bodies repeat it; quote it when reporting a problem, because the same id appears in the service log.
 
 | Method and path | Purpose |
-| --- | --- |
+|---|---|
 | `GET /healthz` | Liveness check; returns `ok`. |
 | `GET /api/v2/runtimes` | Languages that can run now. |
 | `POST /api/v2/execute` | Run a snippet. |
@@ -34,7 +34,7 @@ Request:
 ```
 
 | Field | Required | Notes |
-| --- | --- | --- |
+|---|---|---|
 | `language` | yes | A language name or alias. |
 | `version` | no | Exact version string, or `*` or omitted for the highest installed version. Not a range. |
 | `files` | yes | **Exactly one** file. Only `content` is used; a `name` field is accepted and ignored. The file gets the manifest's `filename`. |
@@ -61,7 +61,7 @@ Response (`200`):
 ```
 
 | Field | Meaning |
-| --- | --- |
+|---|---|
 | `compile` | `null` for interpreted languages; otherwise the result of the compile stage. |
 | `run` | Result of the run stage. If the compile stage failed, `run` repeats the compile result so a client that only reads `run` still shows the error. |
 | `stdout`, `stderr` | Captured text, each cut at `max_output_bytes`. |
@@ -78,7 +78,7 @@ Kills are reported in plain language in `stderr`: for example `program was kille
 Every error is `{"message": "...", "request_id": "...", "error_code": "..."}`. `message` is for people and may be reworded; **`error_code` is stable** and meant for programs.
 
 | Status | `error_code` | Message | Meaning |
-| --- | --- | --- | --- |
+|---|---|---|---|
 | 400 | `bad_request` | (parser text) | Body is not valid JSON, or fields are missing or have the wrong type. |
 | 400 | `one_file_required` | `exactly one file is supported` | `files` must have one entry. |
 | 400 | `unknown_runtime` | `unknown runtime` | No manifest matches the language and version. |

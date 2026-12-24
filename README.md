@@ -1,10 +1,5 @@
 # Wasabi
 
-> [!NOTE]
-> This project was almost entirely vibe coded (By Claude Sonnet 5.5), it has not been thoroughly tested
-> or sanitized, so it might have bugs or vulnerabilities
-> code execution should be fine since it's handled by gVisor.
-
 Wasabi is a small code execution service with a [Piston](https://github.com/engineer-man/piston)-compatible API. It runs short, untrusted snippets in many languages, each request in its own throwaway [gVisor](https://gvisor.dev) sandbox, under rootless Podman. It was built to back a Discord bot, for around a hundred users.
 
 - **Piston-style API**: `POST /api/v2/execute`, `GET /api/v2/runtimes`.
@@ -56,7 +51,7 @@ curl -s localhost:2000/api/v2/execute -H 'content-type: application/json' \
 ## Documentation
 
 | Document | What it covers |
-| --- | --- |
+|---|---|
 | [docs/architecture.md](docs/architecture.md) | How a request flows, how the sandbox is built, where limits are enforced, installed layout |
 | [docs/configuration.md](docs/configuration.md) | Every `config.toml` and language manifest option |
 | [docs/api.md](docs/api.md) | HTTP endpoints, request and response format, errors, differences from Piston |

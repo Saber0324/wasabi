@@ -64,7 +64,8 @@ fn dry_runs_print_a_plan_and_change_nothing() {
 
 #[test]
 fn list_logic_shows_installed_missing_and_disabled_languages() {
-    let dir = unique_dir("wasabi-cli");
+    let tmp = TempDir::new("wasabi-cli");
+    let dir = tmp.path();
     fs::create_dir_all(dir.join("languages")).expect("dir");
     fs::write(dir.join("languages/a.toml"), manifest("alpha", "1", "")).expect("manifest");
     fs::write(dir.join("languages/b.toml"), manifest("beta", "2", "enabled = false\n")).expect("manifest");
@@ -78,12 +79,12 @@ fn list_logic_shows_installed_missing_and_disabled_languages() {
     assert!(present.contains("beta") && present.contains("disabled"), "{present}");
     let absent = run("false");
     assert!(absent.contains("NOT INSTALLED"), "{absent}");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn inventory_rejects_an_invalid_manifest_set() {
-    let dir = unique_dir("wasabi-cli");
+    let tmp = TempDir::new("wasabi-cli");
+    let dir = tmp.path();
     fs::create_dir_all(dir.join("languages")).expect("dir");
     fs::write(dir.join("languages/bad.toml"), "name = 1").expect("manifest");
     let config = dir.join("config.toml");
@@ -91,5 +92,4 @@ fn inventory_rejects_an_invalid_manifest_set() {
     let o = wasabi(&["inventory", "-c", config.to_str().expect("utf8")]);
     assert!(!o.status.success());
     assert!(err(&o).contains("bad.toml"), "{}", err(&o));
-    let _ = fs::remove_dir_all(&dir);
 }

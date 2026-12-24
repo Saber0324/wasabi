@@ -103,6 +103,18 @@ fn next_port() -> u16 {
     }
 }
 
+/// A directory that is deleted when dropped, even if the test panics first.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    pub fn new(prefix: &str) -> Self { Self(unique_dir(prefix)) }
+    pub fn path(&self) -> &Path { &self.0 }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+
 pub struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -158,6 +170,8 @@ pub struct Server {
     child: Child,
     pub port: u16,
     pub dir: PathBuf,
+    // Declared last, so the directory goes only after the child has been stopped.
+    _tmp: TempDir,
 }
 
 impl Server {
@@ -178,7 +192,8 @@ impl Server {
     }
 
     fn spawn(settings: &Settings, manifests: &[(&str, String)]) -> Result<Self, String> {
-        let dir = unique_dir("wasabi-it");
+        let tmp = TempDir::new("wasabi-it");
+        let dir = tmp.path().to_path_buf();
         let state = dir.join("state");
         fs::create_dir_all(dir.join("languages")).expect("languages dir");
         fs::create_dir_all(&state).expect("state dir");
@@ -196,7 +211,7 @@ impl Server {
             .env("PATH", path).env("FAKE_STATE", &state)
             .stdout(Stdio::from(log.try_clone().expect("clone"))).stderr(Stdio::from(log))
             .spawn().expect("spawn wasabi");
-        let mut server = Self { child, port, dir };
+        let mut server = Self { child, port, dir, _tmp: tmp };
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             if let Some(status) = server.child.try_wait().expect("wait") {
@@ -286,6 +301,5 @@ impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = fs::remove_dir_all(&self.dir);
     }
 }

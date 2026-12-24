@@ -37,7 +37,7 @@ format = "json"
 ```
 
 | Key | Meaning |
-| --- | --- |
+|---|---|
 | `server.bind` | Address of the API. Keep it on `127.0.0.1` unless something in front adds authentication. |
 | `server.max_body_bytes` | Largest accepted request body. There is deliberately no limit on code length; the client (for example Discord) enforces its own. |
 | `pool.max_concurrent` | Sandboxes running at once. Size it against RAM: worst case is this number times the largest `memory_mib`. |
@@ -79,7 +79,7 @@ compile_timeout_ms = 30000
 ```
 
 | Key | Required | Meaning |
-| --- | --- | --- |
+|---|---|---|
 | `name` | yes | Language name used in requests. |
 | `version` | yes | Version string; requests must match it exactly (or use `*`). |
 | `aliases` | no | Other names for the language. |
