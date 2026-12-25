@@ -17,7 +17,12 @@ pub enum Command {
     /// Run the service.
     Serve,
     /// Check this machine, the config and every language image.
-    Doctor,
+    Doctor {
+        /// Run the checks as the service user (wasabi) against /etc/wasabi.
+        /// Images are per user, so a plain `doctor` only sees your own.
+        #[arg(long)]
+        as_service: bool,
+    },
     /// Install wasabi, asking before each privileged step.
     #[command(alias = "set-up")]
     Setup(Steps),
@@ -118,6 +123,14 @@ mod tests {
         let Command::Report { sections } = parse(&["report", "images", "memory"]).expect("valid").command else { panic!("not report") };
         assert!(sections == [Section::Images, Section::Memory]);
         assert!(parse(&["report", "nonsense"]).is_err());
+    }
+
+    #[test]
+    fn doctor_can_run_as_the_service_user() {
+        let Command::Doctor { as_service } = parse(&["doctor"]).expect("valid").command else { panic!("not doctor") };
+        assert!(!as_service);
+        let Command::Doctor { as_service } = parse(&["doctor", "--as-service"]).expect("valid").command else { panic!("not doctor") };
+        assert!(as_service);
     }
 
     #[test]

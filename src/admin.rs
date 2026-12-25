@@ -106,6 +106,11 @@ pub fn prune(yes: bool) -> Res<()> {
     Ok(())
 }
 
+/// Runs `doctor` as the service user against the installed config, where the service's images live.
+pub fn doctor_as_service() -> Res<()> {
+    as_wasabi(&[installed_binary(), "doctor", "--config", CONFIG])
+}
+
 pub fn list() -> Res<()> { as_wasabi(&[installed_binary(), "inventory", "-c", CONFIG]) }
 
 pub fn reload() -> Res<()> {

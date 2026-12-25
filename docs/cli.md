@@ -7,7 +7,7 @@ Global option: `-c, --config <FILE>` (also `WASABI_CONFIG`, default `config.toml
 | Command | Purpose | Needs sudo |
 |---|---|---|
 | `serve` | Run the service (what the systemd unit runs) | no |
-| `doctor` | Check the machine, config and every language | no |
+| `doctor [--as-service]` | Check the machine, config and every language | no (`--as-service` uses sudo) |
 | `setup [--dry-run] [--yes]` | Install wasabi | yes, per step |
 | `uninstall [--dry-run] [--yes]` | Remove everything `setup` installed | yes, per step |
 | `add <manifest>...` | Install languages | yes |
@@ -23,6 +23,8 @@ Global option: `-c, --config <FILE>` (also `WASABI_CONFIG`, default `config.toml
 `wasabi serve --config /etc/wasabi/config.toml`. Loads the config and manifests, checks which images exist, listens on `server.bind`, and reloads manifests on `SIGHUP`. Logs are JSON on stdout (journald when run by systemd). See [operations](operations.md#logs).
 
 ## doctor
+
+`wasabi doctor` checks as **you**, so it sees *your* Podman images, not the service's: language images live in the `wasabi` user's own storage. Missing images are therefore only warnings, and the message says so. To check the real installation, run **`wasabi doctor --as-service`** (it uses sudo to run `doctor` as the `wasabi` user against `/etc/wasabi/config.toml`).
 
 Read-only checks, each printed as `[ ok ]`, `[warn]` or `[FAIL]` with a fix. Exits 1 if anything failed.
 

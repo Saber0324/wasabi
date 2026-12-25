@@ -50,7 +50,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let path = cli.config.to_string_lossy().into_owned();
     match cli.command {
         Command::Serve => serve(&path).await,
-        Command::Doctor => {
+        Command::Doctor { as_service: true } => {
+            // The doctor's own output has already said what is wrong.
+            if admin::doctor_as_service().is_err() { std::process::exit(1); }
+            Ok(())
+        }
+        Command::Doctor { as_service: false } => {
             if !doctor::run(&path).await { std::process::exit(1); }
             Ok(())
         }

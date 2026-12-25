@@ -52,6 +52,12 @@ fn doctor_reports_a_missing_config_and_fails() {
 }
 
 #[test]
+fn doctor_help_mentions_running_as_the_service_user() {
+    let text = out(&wasabi(&["doctor", "--help"]));
+    assert!(text.contains("--as-service"), "{text}");
+}
+
+#[test]
 fn dry_runs_print_a_plan_and_change_nothing() {
     for command in ["setup", "uninstall"] {
         let o = wasabi(&[command, "--dry-run", "-c", "config.toml"]);
