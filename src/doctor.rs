@@ -16,6 +16,17 @@ async fn sh(program: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// The single explanation printed after a list of missing images.
+fn missing_hint(user: &str, missing: usize) -> String {
+    let images = if missing == 1 { "1 image".to_owned() } else { format!("{missing} images") };
+    if user == "wasabi" {
+        format!("{images} not installed. Install languages with `wasabi add <manifest>...`.")
+    } else {
+        format!("{images} not found for user {user}. Images are stored per user, and the service's are under the \
+wasabi user: run `wasabi doctor --as-service` to check those.")
+    }
+}
+
 #[derive(Default)]
 struct Report { failed: bool }
 impl Report {
@@ -82,16 +93,12 @@ pub async fn run(config_path: &str) -> bool {
     r.check(true, "language manifests are valid", "");
     let runtime = format!("--runtime={runsc}");
     let flags: Vec<String> = cfg.runtime.runtime_flags.iter().map(|f| format!("--runtime-flag={f}")).collect();
+    let mut missing = 0;
     for lang in languages.iter().filter(|l| l.enabled) {
         let label = format!("{} {}", lang.name, lang.version);
         if sh(engine, &["image", "exists", &lang.image]).await.is_err() {
-            let note = if user == "wasabi" {
-                format!("[warn] {label}: image not installed (use `wasabi add` for it)")
-            } else {
-                // Images are stored per user; the service's are not visible from here.
-                format!("[warn] {label}: no image for user {user}. The service keeps its images under the wasabi user: check them with `wasabi doctor --as-service`")
-            };
-            let _ = writeln!(std::io::stdout(), "{note}");
+            let _ = writeln!(std::io::stdout(), "[warn] {label}: image not found");
+            missing += 1;
             continue;
         }
         let mut args = vec!["--user", "--scope", "--quiet", "--collect", "--", engine,
@@ -102,5 +109,23 @@ pub async fn run(config_path: &str) -> bool {
         let why = smoke.as_ref().err().map_or("", String::as_str);
         r.check(smoke.is_ok(), &format!("{label}: starts under gVisor"), why);
     }
+    if missing > 0 {
+        let _ = writeln!(std::io::stdout(), "\n[note] {}", missing_hint(&user, missing));
+    }
     !r.failed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::missing_hint;
+
+    #[test]
+    fn the_hint_names_the_count_and_the_right_remedy() {
+        let mine = missing_hint("saber", 8);
+        assert!(mine.starts_with("8 images not found for user saber"), "{mine}");
+        assert!(mine.contains("wasabi doctor --as-service"));
+        assert!(missing_hint("saber", 1).starts_with("1 image not found"));
+        let service = missing_hint("wasabi", 2);
+        assert!(service.starts_with("2 images not installed") && service.contains("wasabi add"), "{service}");
+    }
 }
