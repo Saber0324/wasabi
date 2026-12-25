@@ -85,7 +85,13 @@ pub async fn run(config_path: &str) -> bool {
     for lang in languages.iter().filter(|l| l.enabled) {
         let label = format!("{} {}", lang.name, lang.version);
         if sh(engine, &["image", "exists", &lang.image]).await.is_err() {
-            let _ = writeln!(std::io::stdout(), "[warn] {label}: image not installed (use `wasabi add` for it)");
+            let note = if user == "wasabi" {
+                format!("[warn] {label}: image not installed (use `wasabi add` for it)")
+            } else {
+                // Images are stored per user; the service's are not visible from here.
+                format!("[warn] {label}: no image for user {user}. The service keeps its images under the wasabi user: check them with `wasabi doctor --as-service`")
+            };
+            let _ = writeln!(std::io::stdout(), "{note}");
             continue;
         }
         let mut args = vec!["--user", "--scope", "--quiet", "--collect", "--", engine,
