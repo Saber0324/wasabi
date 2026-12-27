@@ -1,7 +1,7 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
-/// Piston-compatible code runner that sandboxes every request with gVisor.
+/// A code runner that sandboxes every request with gVisor.
 #[derive(Parser)]
 #[command(version, about)]
 pub struct Cli {
@@ -38,6 +38,10 @@ pub enum Command {
     Reload,
     /// Show the installed languages and whether their images exist.
     List,
+    /// Run code on the service: `exec script.py`, or `exec -l python -e "print(1)"`.
+    Exec(RunArgs),
+    /// Like exec, but print a full report: request id, timings, stages and log hint.
+    Test(RunArgs),
     /// Show how much disk and memory wasabi is using, and any leftovers.
     Report {
         /// What to show; with none given, everything.
@@ -73,6 +77,30 @@ pub enum Section {
     Memory,
     /// Installed languages and whether their images exist.
     Languages,
+}
+
+/// What `exec` and `test` run, and where.
+#[derive(Args)]
+pub struct RunArgs {
+    /// Source file to run, or - to read the code from standard input. The language is taken from
+    /// the file extension unless -l says otherwise.
+    #[arg(value_name = "FILE", conflicts_with = "code", required_unless_present = "code")]
+    pub file: Option<PathBuf>,
+    /// Code to run, given on the command line instead of a file (needs -l).
+    #[arg(short = 'e', long, requires = "language")]
+    pub code: Option<String>,
+    /// Language name or alias, such as python or py; not case sensitive.
+    #[arg(short, long)]
+    pub language: Option<String>,
+    /// Text for the program's standard input.
+    #[arg(long, conflicts_with = "stdin_file")]
+    pub stdin: Option<String>,
+    /// File whose contents become the program's standard input.
+    #[arg(long, value_name = "FILE")]
+    pub stdin_file: Option<PathBuf>,
+    /// Address of the service.
+    #[arg(long, env = "WASABI_URL", default_value = "http://127.0.0.1:2000", value_name = "URL")]
+    pub url: String,
 }
 
 #[derive(Args)]

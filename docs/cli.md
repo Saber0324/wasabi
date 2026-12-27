@@ -2,6 +2,8 @@
 
 One binary, `wasabi`. Run `wasabi --help` or `wasabi <command> --help` for the built-in reference. Run administration commands **as yourself, not with sudo**: they call `sudo` for the individual privileged steps.
 
+`exec` and `test` are clients: they talk to the running service over HTTP and need no `sudo`. The other commands administer the installation.
+
 Global option: `-c, --config <FILE>` (also `WASABI_CONFIG`, default `config.toml`) is used by `serve`, `doctor` and `setup`. `add`, `reload`, `list`, `report` and `prune` always use the installed config at `/etc/wasabi/config.toml`.
 
 | Command | Purpose | Needs sudo |
@@ -15,8 +17,61 @@ Global option: `-c, --config <FILE>` (also `WASABI_CONFIG`, default `config.toml
 | `list` | Show languages and whether their images exist | yes |
 | `report [section]...` | Disk and memory use | yes |
 | `prune [--yes]` | Delete every unused image | yes |
+| `exec FILE` / `exec -l LANG -e CODE` | Run code on the service | no |
+| `test FILE` / `test -l LANG -e CODE` | Like `exec`, with a full report | no |
 
 `sudo` is used to act as the `wasabi` user (`systemd-run --machine=wasabi@.host`), to read `/etc/wasabi`, and for installing. It caches your password for a few minutes, so long commands can prompt twice.
+
+## exec
+
+Runs code on the service and behaves like the program: its output on your stdout and stderr, its exit code as yours.
+
+```sh
+wasabi exec hello.py                            # language guessed from the extension
+wasabi exec -l python -e 'print(1 + 1)'         # code given directly
+wasabi exec notes.txt -l python                 # an explicit language wins over the extension
+echo 'print(1)' | wasabi exec - -l python       # code from standard input
+wasabi exec solve.py --stdin-file input.txt     # give the program some input
+```
+
+| Option | Meaning |
+|---|---|
+| `FILE` | The source file; `-` reads the code from standard input. Exactly one of `FILE` and `-e` is required. |
+| `-e, --code TEXT` | The code, instead of a file. Needs `-l`. |
+| `-l, --language NAME` | A language name or alias, not case sensitive. Optional with a file. |
+| `--stdin TEXT`, `--stdin-file FILE` | Input for the program (not both). |
+| `--url URL` | Address of the service (also `WASABI_URL`; default `http://127.0.0.1:2000`). |
+
+**Choosing the language from a file.** `exec` asks the service for its language list and picks the one whose manifest `filename` has the file's extension. If no installed language has it, the error lists the extensions that are known; if several different languages share it, the error names them and asks for `-l`. Code from standard input has no extension, so it needs `-l`.
+
+**Exit codes** follow `timeout(1)` and `docker run`:
+
+| Code | Meaning |
+|---|---|
+| the program's own | It ran and exited (also the compiler's code when compilation failed). |
+| 124 | The program (or the compiler) hit the time limit. |
+| 137 | It was killed, almost always by the memory limit. |
+| 125 | Wasabi itself could not do it: the service was unreachable, the request was refused (the error says why, with its `error_code` and request id), or the file could not be read. |
+
+Nothing else is printed on success, so `exec` can be used in pipes and scripts. Problems with wasabi (as opposed to the program) go to stderr, prefixed with `wasabi:`.
+
+## test
+
+The same run as `exec`, with the same options and exit code, but prints a report on stdout instead of just the program's output:
+
+```
+request    efb8371e-6f6f-4c0e-9b3a-0a8f1d2c3e4f
+service    POST http://127.0.0.1:2000/v1/run -> 200 in 431 ms
+language   python 3.12
+result     ok (stage run, exit code 0)
+timings    total 412 ms | queue 0 | start 310 | copy 41 | run 38 | cleanup 23
+output     stdout 3 bytes, stderr 0 bytes
+log        sudo journalctl _SYSTEMD_USER_UNIT=wasabi.service _UID=$(id -u wasabi) -o cat --no-pager | grep efb8371e-...
+--- stdout
+hi
+```
+
+It also shows the compiler's own output (warnings) when a compile step ran, and for a refused request it shows the error, its code and the request id. The `log` line is a ready-to-paste command that finds this exact request in the service log, so `test` is the first thing to run when something misbehaves. `service` shows the round trip as the client saw it; `total` in `timings` is what the service measured, so the difference is network and client overhead.
 
 ## serve
 

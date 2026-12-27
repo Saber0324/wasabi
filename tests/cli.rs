@@ -14,7 +14,7 @@ fn help_lists_every_command() {
     let o = wasabi(&["--help"]);
     assert!(o.status.success());
     let text = out(&o);
-    for command in ["serve", "doctor", "setup", "uninstall", "add", "reload", "list", "report", "prune"] {
+    for command in ["serve", "doctor", "setup", "uninstall", "add", "reload", "list", "report", "prune", "exec", "test"] {
         assert!(text.contains(command), "{command} missing from --help:\n{text}");
     }
     assert!(!text.contains("inventory"), "internal commands stay hidden");
@@ -31,7 +31,8 @@ fn version_and_per_command_help_work() {
 
 #[test]
 fn usage_errors_exit_with_2() {
-    for args in [&["add"][..], &["frobnicate"], &["report", "nonsense"], &[]] {
+    for args in [&["add"][..], &["frobnicate"], &["report", "nonsense"], &[], &["exec"], &["exec", "-e", "x"],
+        &["exec", "f.py", "-e", "x", "-l", "py"], &["test"], &["exec", "f.py", "--stdin", "a", "--stdin-file", "b"]] {
         let o = wasabi(args);
         assert_eq!(o.status.code(), Some(2), "{args:?}: {}", err(&o));
     }
