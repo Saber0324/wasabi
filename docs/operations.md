@@ -41,7 +41,7 @@ The stages add up to at most `total_ms`. A high `start_ms` points at the contain
 
 ### Error codes
 
-`error_code` is stable, for programs. It is in the log line **and** in the JSON error the client gets (see the [API](api.md#errors)): `bad_request`, `body_too_large`, `one_file_required`, `unknown_runtime`, `not_installed`, `queue_full`, `server_busy`, `sandbox_failed`, `deadline_exceeded`.
+`error_code` is stable, for programs. It is in the log line **and** in the JSON error the client gets (see the [API](api.md#errors)): `bad_request`, `body_too_large`, `unknown_runtime`, `not_installed`, `queue_full`, `server_busy`, `sandbox_failed`, `deadline_exceeded`.
 
 ### Examples
 

@@ -47,7 +47,7 @@ fn startup_says_what_is_running() {
 fn a_finished_request_has_one_line_with_everything() {
     let s = sh_server(Settings::default());
     let code = "echo out; echo err >&2";
-    let r = s.post("/api/v2/execute", &json!({"language": "sh", "files": [{"content": code}], "stdin": "abc"}).to_string());
+    let r = s.post("/v1/run", &json!({"language": "sh", "code": code, "stdin": "abc"}).to_string());
     let e = s.event_for(&id_of(&r));
     assert_eq!(e["message"], "request finished");
     assert_eq!(e["level"], "INFO");
@@ -104,10 +104,10 @@ fn outcomes_name_how_each_request_ended() {
 fn rejections_carry_a_stable_error_code_in_the_response_and_the_log() {
     let ghost = manifest("ghost", "1", "").replace("localhost/fake:ok", "localhost/missing:1");
     let s = Server::start(Settings::default(), &[("sh.toml", manifest("sh", "1", "")), ("g.toml", ghost)]);
-    let two = json!({"language": "sh", "files": [{"content": "a"}, {"content": "b"}]}).to_string();
+    let extra = json!({"language": "sh", "code": "a", "version": "1"}).to_string();
     let cases: Vec<(Reply, u16, &str)> = vec![
-        (s.post("/api/v2/execute", "not json"), 400, "bad_request"),
-        (s.post("/api/v2/execute", &two), 400, "one_file_required"),
+        (s.post("/v1/run", "not json"), 400, "bad_request"),
+        (s.post("/v1/run", &extra), 400, "bad_request"),
         (s.execute("cobol", "x"), 400, "unknown_runtime"),
         (s.execute("ghost", "x"), 400, "not_installed"),
     ];
@@ -188,8 +188,8 @@ fn a_stalled_request_hits_the_overall_deadline_and_is_cleaned_up() {
 fn submitted_text_never_reaches_the_log_even_in_malformed_requests() {
     let s = sh_server(Settings::default());
     s.execute("sh", "echo SECRET-CODE-111");
-    s.post("/api/v2/execute", r#"{"language":"sh","files":"SECRET-SHAPE-222"}"#);
-    s.post("/api/v2/execute", r#"{"language":"sh","files":[{"content":"x"}],"stdin":["SECRET-STDIN-333"]}"#);
+    s.post("/v1/run", r#"{"language":"sh","code":"x","SECRET-SHAPE-222":1}"#);
+    s.post("/v1/run", r#"{"language":"sh","code":"x","stdin":["SECRET-STDIN-333"]}"#);
     s.execute("sh", "exit 1; echo SECRET-CODE-444");
     let log = s.server_log();
     for marker in ["SECRET-CODE", "SECRET-SHAPE", "SECRET-STDIN"] {

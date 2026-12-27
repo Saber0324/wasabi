@@ -16,8 +16,8 @@ fn the_run_timeout_kills_a_runaway_program() {
     let began = Instant::now();
     let j = s.execute("sh", "exec sleep 5").json();
     assert!(began.elapsed() < Duration::from_secs(3), "took {:?}", began.elapsed());
-    assert!(j["run"]["code"].is_null());
-    assert_eq!(j["run"]["signal"], "SIGKILL");
+    assert!(j["exit_code"].is_null());
+    assert_eq!(j["signal"], "SIGKILL");
 }
 
 #[test]
@@ -26,23 +26,23 @@ fn a_language_can_set_its_own_run_timeout() {
     let began = Instant::now();
     let j = s.execute("sh", "exec sleep 5").json();
     assert!(began.elapsed() < Duration::from_secs(2), "took {:?}", began.elapsed());
-    assert_eq!(j["run"]["signal"], "SIGKILL");
+    assert_eq!(j["signal"], "SIGKILL");
 }
 
 #[test]
 fn partial_output_survives_a_timeout() {
     let s = sh(Settings { run_timeout_ms: 500, ..Settings::default() }, "");
     let j = s.execute("sh", "echo before; exec sleep 5").json();
-    assert_eq!(j["run"]["stdout"], "before\n");
-    assert_eq!(j["run"]["signal"], "SIGKILL");
+    assert_eq!(j["stdout"], "before\n");
+    assert_eq!(j["signal"], "SIGKILL");
 }
 
 #[test]
 fn output_is_capped_per_stream() {
     let s = sh(Settings { max_output_bytes: 1000, ..Settings::default() }, "");
     let j = s.execute("sh", "yes x | head -c 100000; yes y | head -c 100000 >&2").json();
-    assert_eq!(j["run"]["stdout"].as_str().map(str::len), Some(1000));
-    assert_eq!(j["run"]["stderr"].as_str().map(str::len), Some(1000));
+    assert_eq!(j["stdout"].as_str().map(str::len), Some(1000));
+    assert_eq!(j["stderr"].as_str().map(str::len), Some(1000));
 }
 
 #[test]
@@ -51,8 +51,8 @@ fn an_endless_flood_is_cut_off_at_the_timeout() {
     let began = Instant::now();
     let j = s.execute("sh", "while true; do echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; done").json();
     assert!(began.elapsed() < Duration::from_secs(4), "took {:?}", began.elapsed());
-    assert_eq!(j["run"]["stdout"].as_str().map(str::len), Some(5000));
-    assert_eq!(j["run"]["signal"], "SIGKILL");
+    assert_eq!(j["stdout"].as_str().map(str::len), Some(5000));
+    assert_eq!(j["signal"], "SIGKILL");
 }
 
 #[test]
@@ -132,8 +132,8 @@ fn a_waiting_request_runs_when_a_slot_frees_up() {
     thread::sleep(Duration::from_millis(400));
     let second = s.execute("sh", "echo second");
     assert_eq!(second.status, 200);
-    assert_eq!(second.json()["run"]["stdout"], "second\n");
-    assert_eq!(first.join().expect("thread").json()["run"]["stdout"], "first\n");
+    assert_eq!(second.json()["stdout"], "second\n");
+    assert_eq!(first.join().expect("thread").json()["stdout"], "first\n");
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn independent_requests_run_in_parallel() {
     let began = Instant::now();
     let jobs: Vec<_> = (0..4).map(|_| thread::spawn(move || execute_on(port, "sh", "sleep 1; echo done"))).collect();
     for job in jobs {
-        assert_eq!(job.join().expect("thread").json()["run"]["stdout"], "done\n");
+        assert_eq!(job.join().expect("thread").json()["stdout"], "done\n");
     }
     assert!(began.elapsed() < Duration::from_millis(3000), "ran one after another: {:?}", began.elapsed());
 }
@@ -155,11 +155,11 @@ fn runaway_programs_do_not_block_each_other_or_later_requests() {
     let began = Instant::now();
     let jobs: Vec<_> = (0..4).map(|_| thread::spawn(move || execute_on(port, "sh", "while true; do :; done"))).collect();
     for job in jobs {
-        assert_eq!(job.join().expect("thread").json()["run"]["signal"], "SIGKILL");
+        assert_eq!(job.join().expect("thread").json()["signal"], "SIGKILL");
     }
     assert!(began.elapsed() < Duration::from_secs(4), "took {:?}", began.elapsed());
     let next = Instant::now();
-    assert_eq!(s.execute("sh", "echo alive").json()["run"]["stdout"], "alive\n");
+    assert_eq!(s.execute("sh", "echo alive").json()["stdout"], "alive\n");
     assert!(next.elapsed() < Duration::from_secs(2));
     s.assert_no_leftovers();
 }
