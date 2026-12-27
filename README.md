@@ -1,8 +1,9 @@
 # Wasabi
 
-Wasabi is a small code execution service with a [Piston](https://github.com/engineer-man/piston)-compatible API. It runs short, untrusted snippets in many languages, each request in its own throwaway [gVisor](https://gvisor.dev) sandbox, under rootless Podman. It was built to back a Discord bot, for around a hundred users.
+Wasabi is a small code execution service. It runs short, untrusted snippets in many languages, each request in its own throwaway [gVisor](https://gvisor.dev) sandbox, under rootless Podman. It was built to back a Discord bot, for around a hundred users.
 
-- **Piston-style API**: `POST /api/v2/execute`, `GET /api/v2/runtimes`.
+- **A tiny API**: `POST /v1/run` takes a `language`, some `code` and optional `stdin`; `GET /v1/languages` lists what is installed.
+- **A command-line client**: `wasabi exec script.py` runs a file on the service and behaves like the program; `wasabi test` adds a full debugging report.
 - **Languages are TOML files.** Add one with `wasabi add languages/lua.toml`; no recompiling, no restart.
 - **Unprivileged at runtime.** The service runs as a system user with no sudo and no root. Root is needed only for the one-time install.
 - **Bounded.** Memory, CPU, time, output size, concurrency and queue length are all capped.
@@ -30,7 +31,7 @@ sudo apt install ./wasabi_<version>_amd64.deb
 # install gVisor (runsc) from gvisor.dev; it is not in Debian's repositories
 wasabi setup
 wasabi add /usr/share/wasabi/languages/*.toml
-curl -s localhost:2000/api/v2/runtimes
+wasabi exec -l python -e "print(1 + 1)"
 ```
 
 From source (for example on Arch):
@@ -41,11 +42,19 @@ wasabi setup            # creates the wasabi user, config, service; asks before 
 wasabi add languages/*.toml
 ```
 
-Then run a snippet:
+Then run something, from a file or from the command line:
 
 ```sh
-curl -s localhost:2000/api/v2/execute -H 'content-type: application/json' \
-  -d '{"language":"python","files":[{"content":"print(1 + 1)"}]}'
+wasabi exec hello.py                       # the language is taken from the .py extension
+wasabi exec -l python -e 'print(1 + 1)'    # or give the code directly
+wasabi test hello.py                       # the same run, with a full report
+```
+
+or over HTTP:
+
+```sh
+curl -s localhost:2000/v1/run -H 'content-type: application/json' \
+  -d '{"language":"python","code":"print(1 + 1)"}'
 ```
 
 ## Documentation
@@ -54,7 +63,7 @@ curl -s localhost:2000/api/v2/execute -H 'content-type: application/json' \
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | How a request flows, how the sandbox is built, where limits are enforced, installed layout |
 | [docs/configuration.md](docs/configuration.md) | Every `config.toml` and language manifest option |
-| [docs/api.md](docs/api.md) | HTTP endpoints, request and response format, errors, differences from Piston |
+| [docs/api.md](docs/api.md) | HTTP endpoints, request and response format, errors |
 | [docs/cli.md](docs/cli.md) | Every command, what needs `sudo`, what `setup` and `uninstall` do |
 | [docs/languages.md](docs/languages.md) | Adding languages, local images, worked examples |
 | [docs/operations.md](docs/operations.md) | Logs, `report`, `prune`, upgrades, troubleshooting |
