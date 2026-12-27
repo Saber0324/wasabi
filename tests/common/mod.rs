@@ -162,8 +162,8 @@ pub fn http(port: u16, method: &str, path: &str, body: Option<&str>) -> Reply {
 
 /// Runs a snippet on the server listening at `port`.
 pub fn execute_on(port: u16, language: &str, code: &str) -> Reply {
-    let body = json!({"language": language, "files": [{"content": code}]});
-    http(port, "POST", "/api/v2/execute", Some(&body.to_string()))
+    let body = json!({"language": language, "code": code});
+    http(port, "POST", "/v1/run", Some(&body.to_string()))
 }
 
 pub struct Server {
@@ -235,9 +235,9 @@ impl Server {
 
     /// `name@version` of every language the service lists.
     pub fn runtimes(&self) -> Vec<String> {
-        let list = self.get("/api/v2/runtimes").json();
+        let list = self.get("/v1/languages").json();
         let mut v: Vec<String> = list.as_array().expect("array").iter()
-            .map(|r| format!("{}@{}", r["language"].as_str().unwrap_or(""), r["version"].as_str().unwrap_or(""))).collect();
+            .map(|r| format!("{}@{}", r["name"].as_str().unwrap_or(""), r["version"].as_str().unwrap_or(""))).collect();
         v.sort();
         v
     }

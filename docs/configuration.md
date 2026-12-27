@@ -80,12 +80,12 @@ compile_timeout_ms = 30000
 
 | Key | Required | Meaning |
 |---|---|---|
-| `name` | yes | Language name used in requests. |
-| `version` | yes | Version string; requests must match it exactly (or use `*`). |
+| `name` | yes | Language name used in requests (matching ignores case). |
+| `version` | yes | Version string, reported in answers. Requests cannot choose a version: if several manifests share a name, the highest installed one is used. |
 | `aliases` | no | Other names for the language. |
 | `enabled` | no (default true) | `false` hides the language without deleting the file. |
 | `image` | yes | Container image. A name starting with `localhost/` is built from `images/<name>/Containerfile` by `wasabi add`; anything else is pulled. |
-| `filename` | yes | Name the source file gets in `/work`. Letters, digits, `.`, `_`, `-` only; must not start with `.` or `-`. |
+| `filename` | yes | Name the source file gets in `/work`. Letters, digits, `.`, `_`, `-` only; must not start with `.` or `-`. The extension also lets `wasabi exec FILE` pick this language. |
 | `compile` | no | Command (argument list, **not** a shell string) for the compile stage. Omit for interpreted languages. |
 | `run` | yes | Command for the run stage. Must not be empty. |
 | `memory_mib`, `cpus`, `compile_timeout_ms`, `run_timeout_ms` | no | Override the `[limits]` defaults for this language. |
@@ -99,6 +99,6 @@ A manifest set is rejected as a whole (on reload) or at load time (startup) when
 - a file is not valid TOML, or has an unknown key;
 - `run` is empty, or `cpus` is not a number;
 - `image` starts with `-`, or `filename` is not a plain name;
-- two files define the same name or alias for the same version.
+- two files define the same name or alias for the same version (ignoring case).
 
 At startup, an invalid set stops the service from starting. On reload, the previous set stays active and the reason is logged.

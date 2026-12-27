@@ -2,9 +2,9 @@
 
 ## Request lifecycle
 
-`POST /api/v2/execute` goes through these steps (`src/api.rs`, `src/backend.rs`):
+`POST /v1/run` goes through these steps (`src/api.rs`, `src/backend.rs`):
 
-1. **Parse and validate.** The body must be valid JSON with exactly one file. The language is matched by name or alias; the version must match exactly, or be `*` or omitted (then the highest *installed* version wins).
+1. **Parse and validate.** The body must be valid JSON with a `language`, some `code` and optionally `stdin`; anything else is refused. The language is matched by name or alias, ignoring case. If several versions are configured, the highest installed one is used.
 2. **Check the language is installed** (its image exists in Podman). If not, the request is rejected with a clear message.
 3. **Admission.** A request first takes a place in the queue (`max_concurrent + queue_capacity` places). If none is free: `503 queue full`. It then waits up to `acquire_timeout_ms` for one of the `max_concurrent` running slots: `503 server busy`.
 4. **Start the sandbox.** A detached container is started inside a transient systemd user scope that carries the resource limits. The container runs `sleep` as its main process and is named `wasabi-<request id>`.
@@ -50,7 +50,7 @@ The sandboxes are **ephemeral**: one container per request, destroyed afterwards
 
 Languages are loaded from `languages_dir` at startup. The registry is swapped atomically, so requests in flight are never affected. `SIGHUP` re-reads the manifests (`wasabi reload` sends it). If any manifest is invalid, the whole reload is rejected and the previous set stays active; the reason is in the log. `config.toml` is read only at startup.
 
-A language whose image is missing is *known but not installed*: it is hidden from `/api/v2/runtimes` and requests for it get an explanatory error.
+A language whose image is missing is *known but not installed*: it is hidden from `/v1/languages` and requests for it get an explanatory error.
 
 ## Installed layout
 

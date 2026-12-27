@@ -54,6 +54,13 @@ pub struct Language {
     pub installed: bool,
 }
 
+impl Language {
+    /// The extension of the source file name (`py` for `main.py`), lowercase, if it has one.
+    pub fn extension(&self) -> Option<String> {
+        std::path::Path::new(&self.filename).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase)
+    }
+}
+
 pub async fn mark_installed(engine: &str, languages: &mut [Language]) {
     for lang in languages {
         let found = tokio::process::Command::new(engine).args(["image", "exists", &lang.image]).status().await;
@@ -84,7 +91,7 @@ pub fn load_languages(dir: &Path) -> Result<Vec<Language>, String> {
             && lang.filename.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
         if !plain { return Err(at("invalid filename".into())); }
         for name in std::iter::once(&lang.name).chain(&lang.aliases) {
-            if !seen.insert((name.clone(), lang.version.clone())) {
+            if !seen.insert((name.to_ascii_lowercase(), lang.version.clone())) {
                 return Err(at(format!("duplicate name or alias {name} {}", lang.version)));
             }
         }
@@ -192,6 +199,22 @@ mod tests {
     fn duplicate_name_and_version_is_rejected() {
         let err = load(&[("a.toml", OK), ("b.toml", OK)]).expect_err("rejected");
         assert!(err.contains("duplicate"), "{err}");
+    }
+
+    #[test]
+    fn names_collide_regardless_of_case() {
+        let upper = OK.replace("name = \"py\"", "name = \"PY\"");
+        assert!(load(&[("a.toml", OK), ("b.toml", &upper)]).is_err());
+        let alias = OK.replace("name = \"py\"", "name = \"other\"") + "aliases = [\"Py\"]\n";
+        assert!(load(&[("a.toml", OK), ("b.toml", &alias)]).is_err());
+    }
+
+    #[test]
+    fn the_extension_comes_from_the_file_name() {
+        for (filename, expected) in [("main.py", Some("py")), ("Main.JAVA", Some("java")), ("main.test.rs", Some("rs")), ("Makefile", None)] {
+            let l = one(&OK.replace("main.py", filename)).expect("valid");
+            assert_eq!(l.extension().as_deref(), expected, "{filename}");
+        }
     }
 
     #[test]

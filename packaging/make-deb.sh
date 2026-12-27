@@ -31,7 +31,7 @@ Installed-Size: $size
 Depends: libc6, systemd, systemd-container, dbus-user-session, podman, uidmap, passwd, sudo
 Section: utils
 Priority: optional
-Description: Piston-compatible code runner sandboxed with gVisor
+Description: Code runner that sandboxes every request with gVisor
  Runs each request in an ephemeral gVisor container under rootless Podman.
  gVisor (runsc) is not in Debian: install it separately, then run 'wasabi setup'.
 CONTROL

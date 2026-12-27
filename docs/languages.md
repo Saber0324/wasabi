@@ -12,6 +12,10 @@ Whatever the image, it must have:
 
 `wasabi add` checks the tools exist and that the image starts under gVisor before installing the manifest.
 
+## How clients pick a language
+
+Requests name a language (or an alias) and the match **ignores case**. `wasabi exec FILE` instead looks at the file's extension and picks the installed language whose manifest `filename` has the same extension (`main.py` makes `.py` files Python). If two *different* languages share an extension (say `bash` and `dash`, both `main.sh`), `exec` asks for `-l` instead of guessing, so avoid that overlap when you can.
+
 ## Using a stock image
 
 If an official image fits (for example `python:3.12-slim`, `gcc:16`, `golang:alpine`), put its name in `image`. It is pulled as the `wasabi` user:

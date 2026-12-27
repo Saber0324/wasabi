@@ -1,77 +1,93 @@
 # HTTP API
 
-The API is small and Piston-compatible for the two calls a bot needs. Everything is JSON. Every response, success or error, carries an `x-request-id` header, and error bodies repeat it; quote it when reporting a problem, because the same id appears in the service log.
+A small JSON API with three endpoints. Every response, success or error, carries an `x-request-id` header; the same id is in the body and in the service log, so quote it when reporting a problem.
 
 | Method and path | Purpose |
 |---|---|
 | `GET /healthz` | Liveness check; returns `ok`. |
-| `GET /api/v2/runtimes` | Languages that can run now. |
-| `POST /api/v2/execute` | Run a snippet. |
+| `GET /v1/languages` | Languages that can run now. |
+| `POST /v1/run` | Run a snippet. |
 
-## GET /api/v2/runtimes
+For quick runs from a terminal, use [`wasabi exec` and `wasabi test`](cli.md#exec) instead of writing HTTP by hand.
+
+## GET /v1/languages
 
 ```json
 [
-  {"language": "python", "version": "3.12", "aliases": ["py", "python3"]},
-  {"language": "c", "version": "16", "aliases": ["gcc"]}
+  {"name": "c", "version": "16", "aliases": ["gcc"], "extension": "c"},
+  {"name": "python", "version": "3.12", "aliases": ["py", "python3"], "extension": "py"}
 ]
 ```
 
-Only enabled, **installed** languages are listed.
+Only enabled, **installed** languages are listed, sorted by name. `extension` is the extension of the file name the language expects (`py` for `main.py`), or `null`; `wasabi exec FILE` uses it to choose a language.
 
-## POST /api/v2/execute
+## POST /v1/run
 
 Request:
 
 ```json
 {
   "language": "python",
-  "version": "*",
-  "files": [{"content": "print(input())"}],
-  "stdin": "hello",
-  "args": ["--flag"]
+  "code": "print(input())",
+  "stdin": "hello"
 }
 ```
 
 | Field | Required | Notes |
 |---|---|---|
-| `language` | yes | A language name or alias. |
-| `version` | no | Exact version string, or `*` or omitted for the highest installed version. Not a range. |
-| `files` | yes | **Exactly one** file. Only `content` is used; a `name` field is accepted and ignored. The file gets the manifest's `filename`. |
-| `stdin` | no | Text fed to the program. `null` is accepted. |
-| `args` | no | Extra command-line arguments appended to the run command. `null` is accepted. |
+| `language` | yes | A language name or alias, **ignoring case** (`python`, `Python`, `py`). |
+| `code` | yes | The source code. |
+| `stdin` | no | Text fed to the program. `null` means none. |
 
-There is no limit on code length beyond `max_body_bytes` (default 64 KiB); per-request time and memory limits cannot be set by the client.
+That is all. The request is deliberately minimal:
 
-Response (`200`):
+- **One source file per request.** Its name comes from the language's manifest, not the client.
+- **No version.** The version is whatever the manifest configures; if several versions of a language are configured, the highest installed one runs. The answer says which.
+- **No client-side limits.** Time, memory and output limits are set by the administrator per language.
+- **Unknown fields are refused**, not ignored: a request with `files`, `version`, `args` and so on fails with `400` and a message naming the field. That keeps a request written for another API from being half understood, and leaves room to add optional fields later without breaking anyone.
+- There is **no limit on code length** beyond `max_body_bytes` (default 64 KiB); a client such as Discord enforces its own.
+
+Answer (`200`):
 
 ```json
 {
+  "request_id": "efb8371e-6f6f-4c0e-9b3a-0a8f1d2c3e4f",
   "language": "python",
   "version": "3.12",
+  "stage": "run",
+  "outcome": "ok",
+  "exit_code": 0,
+  "signal": null,
+  "stdout": "hello\n",
+  "stderr": "",
   "compile": null,
-  "run": {
-    "stdout": "hello\n",
-    "stderr": "",
-    "code": 0,
-    "signal": null,
-    "output": "hello\n"
-  }
+  "timings_ms": {"total": 412, "queue": 0, "start": 310, "copy": 41, "compile": null, "run": 38, "cleanup": 23}
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `compile` | `null` for interpreted languages; otherwise the result of the compile stage. |
-| `run` | Result of the run stage. If the compile stage failed, `run` repeats the compile result so a client that only reads `run` still shows the error. |
-| `stdout`, `stderr` | Captured text, each cut at `max_output_bytes`. |
-| `code` | Exit code, or `null` if the program was killed by the time limit. |
-| `signal` | `"SIGKILL"` when the time limit killed the program (or Wasabi detected a memory kill); otherwise `null`. |
-| `output` | `stdout` followed by `stderr`. |
+| `request_id` | Identifies the request in the log; same as the `x-request-id` header. |
+| `language`, `version` | What actually ran. |
+| `stage` | Which stage produced the result below: `run`, or `compile` when the compiler failed or was stopped. |
+| `outcome` | How it ended, see below. |
+| `exit_code` | Exit code of that stage, or `null` if it was stopped by the time limit. |
+| `signal` | `"SIGKILL"` when the stage was stopped (time limit) or killed (memory); otherwise `null`. |
+| `stdout`, `stderr` | Captured text of that stage, each cut at `max_output_bytes`. |
+| `compile` | The compiler's own output (`exit_code`, `signal`, `stdout`, `stderr`) when a compile step ran **and succeeded**, for warnings. Otherwise `null`. |
+| `timings_ms` | Where the time went. A stage that did not run is `null`. Informational; the same numbers are in the service log. |
 
-A **200 does not mean the program succeeded**: check `code`. A user program that fails, crashes, times out or exceeds memory is still a `200`.
+Because the stage that decided the outcome is always at the top level, a client that only reads `stdout`, `stderr` and `exit_code` shows the right thing, including compiler errors.
 
-Kills are reported in plain language in `stderr`: for example `program was killed (likely memory limit exceeded)`, or `compiler was killed ...`. A time-limit kill has `code: null` and `signal: "SIGKILL"` with empty stderr.
+| `outcome` | Meaning |
+|---|---|
+| `ok` | The program exited with code 0. |
+| `nonzero_exit` | The program exited with another code. |
+| `timeout` | The program hit the time limit and was stopped. |
+| `killed` | The program was killed, almost always the memory limit. `stderr` says so. |
+| `compile_failed`, `compile_timeout`, `compile_killed` | The same three, for the compile stage (`stage` is `compile`). |
+
+A **`200` does not mean the program succeeded**: look at `outcome`. A program that fails, crashes, times out or runs out of memory is still a `200`.
 
 ## Errors
 
@@ -79,9 +95,8 @@ Every error is `{"message": "...", "request_id": "...", "error_code": "..."}`. `
 
 | Status | `error_code` | Message | Meaning |
 |---|---|---|---|
-| 400 | `bad_request` | (parser text) | Body is not valid JSON, or fields are missing or have the wrong type. |
-| 400 | `one_file_required` | `exactly one file is supported` | `files` must have one entry. |
-| 400 | `unknown_runtime` | `unknown runtime` | No manifest matches the language and version. |
+| 400 | `bad_request` | (parser text) | Not valid JSON, a field is missing or has the wrong type, or there is an unknown field. |
+| 400 | `unknown_runtime` | `unknown runtime` | No enabled language has that name or alias. |
 | 400 | `not_installed` | `language detected but not installed: ask the administrator to install it` | The manifest exists but its image does not (`wasabi add` it). |
 | 413 | `body_too_large` | `request body is larger than N bytes` | Body larger than `max_body_bytes`. |
 | 503 | `queue_full` | `queue full` | Running slots and the waiting queue are both full. Retry later. |
@@ -89,13 +104,6 @@ Every error is `{"message": "...", "request_id": "...", "error_code": "..."}`. `
 | 502 | `sandbox_failed` | `sandbox failure` | Wasabi could not run the container. The reason is in the service log under the `request_id`; it is not returned. |
 | 504 | `deadline_exceeded` | `request exceeded its overall time limit` | A stage stalled past the overall deadline (compile timeout + run timeout + `deadline_slack_ms`). |
 
-**Client advice:** check the HTTP status *before* decoding the body as a result. Error bodies have a different shape (`message`, not `run`), and a client that always decodes the result type will show an unrelated decoding error instead of the message.
+Other paths answer `404`, and a wrong method on a known path answers `405`.
 
-## Differences from Piston
-
-- One file per request; no multi-file projects.
-- `files[].name` is ignored.
-- `version` is an exact string or `*`, not a semver range.
-- No per-request `run_timeout`, `compile_memory_limit` and similar; limits are set by the administrator per language.
-- No package-management endpoints; languages are managed with the CLI.
-- `compile` is `null` (not absent) for interpreted languages; `run` is never `null`.
+**Client advice:** check the HTTP status *before* reading the body as a result. Error bodies have a different shape (`message`, no `stdout`), and a client that always decodes a result will show an unrelated decoding error instead of the message.
