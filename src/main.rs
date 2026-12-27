@@ -2,6 +2,7 @@ mod admin;
 mod api;
 mod backend;
 mod cli;
+mod client;
 mod config;
 mod doctor;
 mod setup;
@@ -64,6 +65,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Command::Add { manifests } => admin::add(&manifests),
         Command::Reload => admin::reload(),
         Command::List => admin::list(),
+        Command::Exec(args) => std::process::exit(client::exec(&args)),
+        Command::Test(args) => std::process::exit(client::test(&args)),
         Command::Report { sections } => admin::report(&sections),
         Command::Prune { yes } => admin::prune(yes),
         Command::Inventory => admin::inventory(&path).await,
