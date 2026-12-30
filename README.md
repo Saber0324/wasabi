@@ -9,6 +9,12 @@ Wasabi is a small code execution service. It runs short, untrusted snippets in m
 - **Bounded.** Memory, CPU, time, output size, concurrency and queue length are all capped.
 - **One binary** for the service and for administration (`setup`, `add`, `list`, `report`, `prune`, `doctor`, `uninstall`).
 
+> [!NOTE]
+> **Disclosure: this project was written by an AI.** The source code, tests, documentation and this README were written by an AI assistant (Claude), working from the maintainer's instructions and feedback. The maintainer chose the design and ran and tested the result on their own machines.
+>
+> - Every commit in this repository is AI-authored except [`2e0e932`](https://github.com/Saber0324/wasabi/commit/2e0e932), the only commit written by a human.
+> - The most recent AI-authored commit is [`0f6233e`](https://github.com/Saber0324/wasabi/commit/0f6233e).
+
 ## How a request runs
 
 ```
@@ -60,7 +66,7 @@ curl -s localhost:2000/v1/run -H 'content-type: application/json' \
 ## Documentation
 
 | Document | What it covers |
-|---|---|
+| --- | --- |
 | [docs/architecture.md](docs/architecture.md) | How a request flows, how the sandbox is built, where limits are enforced, installed layout |
 | [docs/configuration.md](docs/configuration.md) | Every `config.toml` and language manifest option |
 | [docs/api.md](docs/api.md) | HTTP endpoints, request and response format, errors |
