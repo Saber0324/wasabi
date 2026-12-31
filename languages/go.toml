@@ -14,5 +14,5 @@ compile = [
 ]
 run = ["/tmp/app"]
 memory_mib = 1024
-compile_timeout_ms = 10000
+compile_timeout_ms = 15000
 cpus = "3.0"
