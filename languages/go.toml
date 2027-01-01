@@ -5,7 +5,7 @@ image = "localhost/wasabi-go"
 filename = "main.go"
 compile = [
   "env",
-  "GOCACHE=/work/.cache",
+  "GOCACHE=/opt/go-cache",
   "go",
   "build",
   "-o",
